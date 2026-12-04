@@ -1,5 +1,6 @@
 /* The USB-6525 driver against its fake (decision 13): the open leaves the
- * relays alone, the inputs, the relay writes' two forms, the readback's known
+ * relays alone, the inputs, the whole-byte relay writes and the refusal of a
+ * one-line write while lines are unknown, the readback's known
  * lines, refusals, an unplug and replug, and the relays-off-at-open option.
  * Prints one "check <name> <ok|FAIL> <detail>" line per check. */
 #include <iostream>
@@ -52,24 +53,34 @@ int main()
           std::to_string(a->received.size()));
     check("di-does-not-touch-relays", !relaysWritten(*a) && a->relays == 0x24);
 
-    // one line while the others are unknown: the masked form, the others untouched
-    d.relayWrite(0x01, 0x01);
-    check("unknown-masked-form", last(*a) == "000100140010010904020000" "00000001" "00000001", last(*a));
-    check("unknown-others-untouched", a->relays == 0x25, std::to_string(a->relays));
-    check("known-one-line", d.known() == 0x01 && d.relays() == 0x01);
-    d.relayWrite(0x00, 0x01);
-    check("unknown-masked-off", last(*a) == "000100140010010904020000" "00000001" "00000000" && a->relays == 0x24);
+    // one line while the others are unknown: refused, nothing sent (the unit
+    // takes any write as the whole byte, so it would drive the unknown lines)
+    a->received.clear();
+    try {
+        d.relayWrite(0x01, 0x01);
+        check("unknown-refused", false, "not refused");
+    } catch (const TransportError &e) {
+        check("unknown-refused", false, std::string("a transport error: ") + e.what());
+    } catch (const Error &e) {
+        check("unknown-refused", std::string(e.what()).find("not known") != std::string::npos, e.what());
+    }
+    check("unknown-nothing-sent", a->received.empty() && a->relays == 0x24 && d.known() == 0 && d.isOpen(),
+          std::to_string(a->received.size()));
 
     // a whole-word write: NI-DAQmx's form, every line known after it
     d.relayWrite(0xA5, 0xFF);
     check("word-ni-form", last(*a) == "000100140010010904020000" "000000ff" "000000a5" && a->relays == 0xA5, last(*a));
     check("word-all-known", d.known() == 0xFF && d.relays() == 0xA5);
-    // every line known: a one-line write sends the whole byte, as NI-DAQmx
+    // every line known: a one-line write sends the whole byte, the other lines kept
     d.relayWrite(0x02, 0x02);
     check("known-whole-byte", last(*a) == "000100140010010904020000" "000000ff" "000000a7" && a->relays == 0xA7, last(*a));
+    d.relayWrite(0x00, 0x01);
+    check("known-one-off-keeps-others", last(*a) == "000100140010010904020000" "000000ff" "000000a6" && a->relays == 0xA6,
+          last(*a));
+    d.relayWrite(0x01, 0x01);
     check("di-follows", d.diRead() == 0xA7);
 
-    // a refusal: the lines written become unknown, the unit's state is untouched
+    // a refusal by the unit: every line becomes unknown, the unit's state is untouched
     a->refuse = true;
     try {
         d.relayWrite(0x00, 0x80);
@@ -80,10 +91,16 @@ int main()
         check("refused", std::string(e.what()).find("refused") != std::string::npos, e.what());
     }
     a->refuse = false;
-    check("refused-line-unknown", d.known() == 0x7F && d.isOpen() && a->relays == 0xA7, std::to_string(d.known()));
-    d.relayWrite(0x40, 0x40);  // line 7 still unknown: the masked form
-    check("after-refusal-masked", last(*a) == "000100140010010904020000" "00000040" "00000040" && a->relays == 0xE7,
-          last(*a));
+    check("refused-all-unknown", d.known() == 0 && d.isOpen() && a->relays == 0xA7, std::to_string(d.known()));
+    a->received.clear();
+    try {
+        d.relayWrite(0x40, 0x40);
+        check("after-refusal-one-line-refused", false, "not refused");
+    } catch (const Error &) {
+        check("after-refusal-one-line-refused", a->received.empty());
+    }
+    d.relayWrite(0xE7, 0xFF);  // the whole word again: every line known
+    check("after-refusal-word", d.known() == 0xFF && a->relays == 0xE7, last(*a));
 
     // unplugged: a transport error; the reopen forgets every line and writes nothing
     a->present = false;

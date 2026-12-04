@@ -327,18 +327,18 @@ hardware-verified**: the bench proof waits for the host's conversion to Linux.
   `relays_off_at_open: true` gives (a), NI's all-off, at every open: the
   IOC's start and every reconnect after a USB error, which would pull every
   plunger out on a USB glitch.
-- **Unknown lines are not driven, if the unit honours the mask.** The relay records (`Bo1`-`Bo8`,
-  `BoWord`) are `PINI` NO with no autosave, so an IOC start never re-asserts
-  an old state. The driver knows a line once it was written since the open.
-  While every line is known a write sends NI-DAQmx's message (mask ff, the
-  whole byte); while any is unknown it sends the protocol's mask naming only
-  the lines written, so the others are left alone **only if the unit honours
-  the mask**: NI-DAQmx was only seen to send ff, and the fake's honouring it
-  is our assumption, not evidence. Before the Windows host is converted, a
-  capture of one write from a single-line DAQmx task (`Dev2/port0/line2`)
-  would show whether NI sends that line's mask; else the bench proves it
-  first (step 3). `BoWord` always writes all eight. A refused write leaves its lines
-  unknown; a USB error forgets them all.
+- **The unit ignores the mask: every write is the whole byte.** On the bench
+  (2026-12-04) `Bo1` On, then `Bo2` On sent with mask `02` while lines 2-7
+  were unknown, turned line 0 off: the unit takes a write's value as the whole
+  relay byte. NI-DAQmx always sends mask `ff` with the byte it keeps in memory,
+  so it never shows. The driver does the same: every write is mask `ff` and the
+  whole byte (the lines written changed, the others as known). A write naming
+  some lines (`Bo1`-`Bo8`) is refused, nothing sent, until every line is known
+  since the open: one `BoWord` write, or `relays_off_at_open`. A refused write
+  sets the record's alarm and `LastError`; the readbacks stay as they were.
+  The relay records (`Bo1`-`Bo8`, `BoWord`) are `PINI` NO with no autosave, so
+  an IOC start never re-asserts an old state. A write the unit refuses leaves
+  every line unknown; a USB error forgets them all.
 - **Records** (`Db/USB6525.substitutions`): `Bo1`-`Bo8` (relays P0.0-7, Off
   and On) with `Bo<n>_RBV` (the state last written since the open, UDF
   INVALID while unknown; from the driver's memory, no USB traffic), `BoWord`

@@ -7,8 +7,11 @@
  *                                        the unit at each record read
  *   DI_RAW       uint32Digital, addr 0   the DI reply's whole data word, for
  *                                        the bench (README "NI USB-6525")
- *   DO           uint32Digital, addr 0   the relays (port 0): a write drives
- *                                        only the lines in its mask
+ *   DO           uint32Digital, addr 0   the relays (port 0): every write
+ *                                        sends the whole byte (the unit
+ *                                        ignores the mask); a write of some
+ *                                        lines is refused until all eight are
+ *                                        known (BoWord, or relaysOffAtOpen)
  *   DO_RBV       uint32Digital, addr n   the relays as last written since the
  *                                        open; UDF INVALID at addr n while line
  *                                        n is unknown (not written since the

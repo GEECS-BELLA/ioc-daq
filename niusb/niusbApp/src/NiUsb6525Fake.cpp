@@ -15,8 +15,9 @@ void Fake6525Unit::command(const Bytes &m)
     }
     uint8_t verb = m[7], sub = m[9];
     if (sub == SUB_LINES && verb == 0x09 && m.size() >= 20) {
-        uint8_t mask = uint8_t(be32(&m[12])), value = uint8_t(be32(&m[16]));
-        relays = uint8_t((relays & ~mask) | (value & mask));
+        // as the unit does (the bench, 2026-12-04): the value is the whole
+        // byte, the mask is not applied
+        relays = uint8_t(be32(&m[16]));
         replies.push_back(replyTo(m, 2));
     } else if (sub == SUB_LINES && verb == 0x08) {
         replies.push_back(replyTo(m, 2, {0, 0, 0, loopback ? relays : inputs}));

@@ -68,12 +68,13 @@ public:
     uint8_t diRead();
     uint32_t diRaw() const { return diRaw_; }
 
-    /* The relays: the lines in mask take value's bits, the others are not
-     * touched. When every line is known (written since the open), the message
-     * is NI-DAQmx's: mask ff and the whole byte. Otherwise it names only the
-     * lines in mask (the protocol's mask field; NI-DAQmx was only seen to send
-     * ff), so an unknown line is never driven. Returns the state as known.
-     * A refusal leaves the lines in mask unknown. */
+    /* The relays: the lines in mask take value's bits. The unit takes a
+     * write's value as the whole byte whatever its mask (the bench,
+     * 2026-12-04), so every write is NI-DAQmx's message, mask ff and the whole
+     * byte, and a write naming some lines is refused, nothing sent, until
+     * every line is known (written since the open: a whole-byte write, or the
+     * all-off of offAtOpen). Returns the state as known. A refusal by the
+     * unit leaves every line unknown. */
     uint8_t relayWrite(uint8_t value, uint8_t mask);
     uint8_t relays() const { return relays_; }
     uint8_t known() const { return known_; }   // bit n: line n written since the open

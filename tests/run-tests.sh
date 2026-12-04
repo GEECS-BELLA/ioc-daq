@@ -76,8 +76,9 @@ elif ! echo "${result}" | grep -A1 "dbgf NITEST3:WaveDig1" | grep -Eq "DBF_DOUBL
     exit 1
 fi
 
-# the NI USB-6525 on its fake: Bo3 -> Bi3 (and BiWord 4), Bo3's readback from
-# the driver's memory, Bo1's unknown (never written) as INVALID, the model
+# the NI USB-6525 on its fake: a one-line write before every line is known is
+# refused (BoWord_RBV still INVALID, Bo2 still Unknown); after BoWord 0, Bo3 ->
+# Bi3 (and BiWord 4), Bo3's readback from the driver's memory, Bo1 known Off
 if ! echo "${result}" | grep -A1 "dbgf NITEST4:Model" | grep -q "USB-6525"; then
     echo "ERROR: the NI USB-6525 fake's model not as expected"
     exit 1
@@ -86,8 +87,10 @@ elif ! echo "${result}" | grep -A1 "dbgf NITEST4:Bi3" | grep -q "\"High\"" ||
     echo "ERROR: the NI USB-6525 fake's Bo3 -> Bi3 not as expected"
     exit 1
 elif ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo3_RBV" | grep -q "\"On\"" ||
-     ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo1_RBV.SEVR" | grep -q "INVALID" ||
-     ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo1_Known" | grep -q "\"Unknown\"" ||
+     ! echo "${result}" | grep -A1 "dbgf NITEST4:BoWord_RBV.SEVR" | grep -q "INVALID" ||
+     ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo2_Known" | grep -q "\"Unknown\"" ||
+     ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo1_RBV" | grep -q "\"Off\"" ||
+     ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo1_Known" | grep -q "\"Known\"" ||
      ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo3_Known" | grep -q "\"Known\"" ||
      ! echo "${result}" | grep -A1 "dbgf NITEST4:DiRaw" | grep -Eq "DBF_LONG: *4 = 0x4"; then
     echo "ERROR: the NI USB-6525 fake's relay readbacks not as expected"

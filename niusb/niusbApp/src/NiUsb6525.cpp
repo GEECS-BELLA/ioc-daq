@@ -108,19 +108,26 @@ uint8_t Device6525::relayWrite(uint8_t value, uint8_t mask)
 {
     if (!mask)
         return relays_;
+    // The unit takes a write's value as the whole relay byte, whatever its
+    // mask (the bench, 2026-12-04: Bo1 on, then Bo2 on with mask 02 turned
+    // line 0 off). So every write is NI-DAQmx's whole byte, and a write that
+    // names some lines is refused, nothing sent, while any other line is
+    // unknown: sending it would drive the unknown lines to whatever this
+    // driver guessed.
+    if (mask != ALL && known_ != ALL)
+        throw Error("relay lines " + toHex(Bytes{uint8_t(~known_ & ~mask & ALL)}) +
+                    " not known since the open: write all eight relays first (BoWord), or open with relays_off_at_open");
     uint8_t next = uint8_t((relays_ & ~mask) | (value & mask));
-    // every line known: NI-DAQmx's form; else only the lines being written
-    bool whole = uint8_t(known_ | mask) == ALL;
     try {
-        check(whole ? n6525::relayWrite(next, ALL) : n6525::relayWrite(value, mask));
+        check(n6525::relayWrite(next, ALL));
     } catch (const TransportError &) {
         throw;  // the port closes the unit, which forgets every line
     } catch (...) {
-        known_ = uint8_t(known_ & ~mask);  // refused: these lines are not known now
+        known_ = 0;  // refused: the unit's byte is not known now
         throw;
     }
     relays_ = next;
-    known_ = uint8_t(known_ | mask);
+    known_ = ALL;
     return relays_;
 }
 
