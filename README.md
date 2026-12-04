@@ -314,30 +314,39 @@ hardware-verified**: the bench proof waits for the host's conversion to Linux.
   needs the others after a cold power-up without NI's driver is a bench
   question.
 - **The relays at the open: an open question for the maintainer.** NI-DAQmx
-  writes every relay off when its driver starts the unit, which is once
-  after the unit enumerates (its plug-in, power-up or the PC's boot), not
-  when an application or a task starts: a DAQmx task's create and start
-  send nothing to the relays. An IOC restart or reconnect is the
+  writes every relay off when its driver starts the unit, right after the
+  unit enumerates (captured on a root-hub re-enumeration; plug-in, power-up
+  and the PC's boot are inferred to be the same), not when an application or
+  a task starts: a DAQmx task's create and start send nothing to the relays.
+  The unit is bus-powered (its configuration descriptor), so after a real
+  replug or power-up its solid-state relays are already off and NI's all-off
+  changes nothing; the only new effect of an all-off at our open would be
+  after a software-only reconnect. An IOC restart or reconnect is the
   application's case, with the unit powered and the plungers where they
   were. So the default is (b): **the open writes nothing to the relays**,
   and each relay's state is unknown until written. The entity's
   `relays_off_at_open: true` gives (a), NI's all-off, at every open: the
   IOC's start and every reconnect after a USB error, which would pull every
   plunger out on a USB glitch.
-- **Unknown lines are never driven.** The relay records (`Bo1`-`Bo8`,
+- **Unknown lines are not driven, if the unit honours the mask.** The relay records (`Bo1`-`Bo8`,
   `BoWord`) are `PINI` NO with no autosave, so an IOC start never re-asserts
   an old state. The driver knows a line once it was written since the open.
   While every line is known a write sends NI-DAQmx's message (mask ff, the
   whole byte); while any is unknown it sends the protocol's mask naming only
-  the lines written, so the others are left alone, which relies on the unit
-  honouring the mask (NI-DAQmx was only seen to send ff: the bench proves it
-  first). `BoWord` always writes all eight. A refused write leaves its lines
+  the lines written, so the others are left alone **only if the unit honours
+  the mask**: NI-DAQmx was only seen to send ff, and the fake's honouring it
+  is our assumption, not evidence. Before the Windows host is converted, a
+  capture of one write from a single-line DAQmx task (`Dev2/port0/line2`)
+  would show whether NI sends that line's mask; else the bench proves it
+  first (step 3). `BoWord` always writes all eight. A refused write leaves its lines
   unknown; a USB error forgets them all.
 - **Records** (`Db/USB6525.substitutions`): `Bo1`-`Bo8` (relays P0.0-7, Off
   and On) with `Bo<n>_RBV` (the state last written since the open, UDF
   INVALID while unknown; from the driver's memory, no USB traffic), `BoWord`
   (0-255) with `BoWord_RBV` (UDF INVALID until all eight are known), `Bi1`-`Bi8`
-  (inputs P1.0-7, `SCAN` 1 s, each a USB read) and `BiWord`, `DiRaw`, and
+  (inputs P1.0-7, `SCAN` 1 s, each a USB read) and `BiWord`, `DiRaw`,
+  `Bo<n>_Known` (Unknown, MAJOR, or Known: for a client or panel that shows
+  `Bo<n>_RBV`'s value without its severity, which would read Off), and
   `Model`, `SerialNumber`, `Connected`, `LastError` (and `Firmware`, which
   says none is needed).
 - **Reconnects** as the 6008: a USB error closes the unit, the next request
@@ -358,7 +367,8 @@ hardware-verified**: the bench proof waits for the host's conversion to Linux.
   1. read-only: the unit found by serial, `Connected`, and the IOC's start
      leaving every relay as it was (plungers seen before and after);
   2. inputs: drive one input line and read `Bi*` and `DiRaw`, to place the
-     eight lines in the reply's word (the low byte is inferred);
+     eight lines in the reply's word (the low byte is inferred; a DAQmx
+     capture with one input high, before the conversion, settles it too);
   3. one relay by the masked form with another relay on: only the named
      line moves (the mask honoured); if not, the masked form is dropped and
      an unknown line refuses its write;
@@ -366,8 +376,15 @@ hardware-verified**: the bench proof waits for the host's conversion to Linux.
      line-to-plunger map; `Bo<n>_RBV`;
   5. a cold power-up of the unit with no NI driver ever on that host: DI
      and relay writes work without NI's start messages;
-  6. an IOC restart and a replug with relays on: the IOC writes nothing (or,
-     with `relays_off_at_open`, writes all off once).
+  6. an IOC restart with relays on: the relays and plungers unchanged (with
+     `relays_off_at_open`, all off once). A replug cannot show this (the
+     unit is bus-powered, so its relays drop with the power): there, expect
+     every relay off, every readback INVALID and `Bo<n>_Known` Unknown, and
+     no relay message in an `asynTrace` or a USB trace.
+- **For the GEECS instance:** line 0 is VisaPlunger8 and line 7
+  VisaPlunger1 (the geecs-epics map), so `Bo1` is Plunger 8: the instance
+  should name each plunger on its record (an alias or DESC) so nobody puts
+  `Bo1` meaning Plunger 1.
 
 ## Build
 

@@ -16,6 +16,9 @@
  *                                        read error is logged
  *   DO_WORD_RBV  uint32Digital, addr 0   the same byte; UDF INVALID until all
  *                                        eight lines are known
+ *   DO_KNOWN     uint32Digital, addr 0   bit n: line n known (Bo<n>_Known), so a
+ *                                        client that ignores severity cannot
+ *                                        take an unknown relay for Off
  *   MODEL, SERIAL, STATUS, FIRMWARE, CONNECTED as the 621x and the 6008
  *
  * The open writes nothing to the relays unless relaysOffAtOpen (NI-DAQmx's
@@ -56,7 +59,7 @@ private:
     void setKnown(int list, int param, bool known);
 
     int pModel, pSerial, pStatus, pFirmware, pConnected;
-    int pDi, pDiRaw, pDo, pDoRbv, pDoWordRbv;
+    int pDi, pDiRaw, pDo, pDoRbv, pDoWordRbv, pDoKnown;
 
     std::unique_ptr<Bus> bus_;
     std::unique_ptr<Device6525> dev_;
@@ -79,6 +82,7 @@ drvNiUsb6525::drvNiUsb6525(const char *port, const char *serial, int simulate, i
     createParam("DO", asynParamUInt32Digital, &pDo);
     createParam("DO_RBV", asynParamUInt32Digital, &pDoRbv);
     createParam("DO_WORD_RBV", asynParamUInt32Digital, &pDoWordRbv);
+    createParam("DO_KNOWN", asynParamUInt32Digital, &pDoKnown);
 
     setIntegerParam(pConnected, 0);
     setStringParam(pModel, "");
@@ -120,6 +124,7 @@ void drvNiUsb6525::publishRelays()
     }
     setUIntDigitalParam(0, pDoWordRbv, v, ALL, ALL);  // (list, index, ...): the 4-argument overload is ambiguous
     setKnown(0, pDoWordRbv, k == ALL);
+    setUIntDigitalParam(0, pDoKnown, k, ALL, ALL);
 }
 
 bool drvNiUsb6525::ready(asynUser *u)
@@ -173,7 +178,7 @@ asynStatus drvNiUsb6525::readUInt32Digital(asynUser *u, epicsUInt32 *value, epic
     try {
         uint8_t di = dev_->diRead();
         setUIntDigitalParam(pDi, di, ALL);
-        setUIntDigitalParam(pDiRaw, dev_->diRaw(), 0xFFFFFFFF);
+        setUIntDigitalParam(0, pDiRaw, dev_->diRaw(), 0xFFFFFFFF, 0xFFFFFFFF);  // a callback even when unchanged
         setStringParam(pStatus, "");
         callParamCallbacks();
         *value = di & mask;

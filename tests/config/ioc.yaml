@@ -90,3 +90,6 @@ entities:
       dbgf NITEST4:BiWord
       dbgf NITEST4:Bo3_RBV
       dbgf NITEST4:Bo1_RBV.SEVR
+      dbgf NITEST4:Bo1_Known
+      dbgf NITEST4:Bo3_Known
+      dbgf NITEST4:DiRaw

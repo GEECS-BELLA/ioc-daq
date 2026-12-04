@@ -86,7 +86,10 @@ elif ! echo "${result}" | grep -A1 "dbgf NITEST4:Bi3" | grep -q "\"High\"" ||
     echo "ERROR: the NI USB-6525 fake's Bo3 -> Bi3 not as expected"
     exit 1
 elif ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo3_RBV" | grep -q "\"On\"" ||
-     ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo1_RBV.SEVR" | grep -q "INVALID"; then
+     ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo1_RBV.SEVR" | grep -q "INVALID" ||
+     ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo1_Known" | grep -q "\"Unknown\"" ||
+     ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo3_Known" | grep -q "\"Known\"" ||
+     ! echo "${result}" | grep -A1 "dbgf NITEST4:DiRaw" | grep -Eq "DBF_LONG: *4 = 0x4"; then
     echo "ERROR: the NI USB-6525 fake's relay readbacks not as expected"
     exit 1
 fi
