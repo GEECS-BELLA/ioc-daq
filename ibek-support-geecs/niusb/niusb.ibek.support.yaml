@@ -120,7 +120,7 @@ entity_models:
       serial:
         type: str
         description: |-
-          The unit's USB serial number (lsusb's iSerial, e.g. 01E1A343);
+          The unit's USB serial number (lsusb's iSerial, e.g. 01ABCDEF);
           empty for the first 6525 found
         default: ""
       P:

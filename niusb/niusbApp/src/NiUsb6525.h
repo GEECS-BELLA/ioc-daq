@@ -51,7 +51,7 @@ Bytes diTaskStart();
 
 class Device6525 {
 public:
-    /* serial: the unit's USB serial (e.g. 01E1A343), or "" for the first.
+    /* serial: the unit's USB serial (e.g. 01ABCDEF), or "" for the first.
      * offAtOpen: write every relay off after each open, as NI-DAQmx does
      * when it starts the unit (README: an open question for the maintainer). */
     Device6525(Bus &bus, std::string serial, bool offAtOpen = false);

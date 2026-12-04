@@ -282,10 +282,9 @@ exact, timed AI up to 10 kS/s × 2000.
 
 The USB-6525 (8 solid-state relays on port 0, 8 isolated inputs on port 1,
 digital only) on the same module, `niusb` (`NiUsb6525.*`, `drvNiUsb6525.cpp`,
-the entity `niusb.USB6525`). First unit: s/n 01E1A343, GEECS's
-`U_VisaPlungers`, whose relays drive the VISA plungers (geecs-epics
-`docs/runbooks/ioc-host.md`, the HTU-DiagDevices row, has the line-to-plunger
-map). The protocol was decoded from USBPcap captures of NI-DAQmx 20 driving
+the entity `niusb.USB6525`). First unit: GEECS's `U_VisaPlungers`, whose
+relays drive the VISA plungers (the line-to-plunger map and the unit's serial
+are in the facility's private records, not here). The protocol was decoded from USBPcap captures of NI-DAQmx 20 driving
 that unit on its Windows host (2026-12-03: a re-enumeration, DI reads, relay
 readbacks, relay writes, a task clear); `tests/fixtures/daqmx-6525.json` is
 cut from them by `tools/cut_fixture_6525.py`. **Code-complete, not
