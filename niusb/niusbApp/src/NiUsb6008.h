@@ -31,6 +31,7 @@ namespace niusb {
 namespace n6008 {
 
 constexpr uint16_t PID = 0x717A;
+constexpr uint8_t FAMILY = 0x02;        // the framing's family byte (NiUsbProtocol.h)
 constexpr const char *MODEL = "USB-6008";
 constexpr uint8_t EP_SAMPLES = 0x82;
 constexpr uint8_t SUB_AI_TIMING = 0x00, SUB_AI_CHAN = 0x02, SUB_AI_DATA = 0x03, SUB_CAL = 0x04, SUB_DIO = 0x10,

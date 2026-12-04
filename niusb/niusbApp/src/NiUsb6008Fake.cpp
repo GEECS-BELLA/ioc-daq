@@ -70,18 +70,6 @@ static uint16_t be16(const Bytes &b, size_t at)
     return uint16_t(b[at] << 8 | b[at + 1]);
 }
 
-static Bytes reply(const Bytes &m, const Bytes &data = {})
-{
-    Bytes r = {m[0], m[1], 0, 0, 0, 0, 0x01, 0, 0, 0, 0, 0x02};
-    r.insert(r.end(), data.begin(), data.end());
-    uint16_t n = uint16_t(r.size());
-    r[2] = uint8_t(n >> 8);
-    r[3] = uint8_t(n);
-    r[4] = uint8_t((n - 4) >> 8);
-    r[5] = uint8_t(n - 4);
-    return r;
-}
-
 void Fake6008Unit::command(const Bytes &m)
 {
     received.push_back(m);
@@ -100,7 +88,7 @@ void Fake6008Unit::command(const Bytes &m)
                 push(word(aiChans[0]));
         return;  // a timed read's announce (12 02 03): the samples come at the start
     }
-    auto ok = [&](const Bytes &d = {}) { replies.push_back(reply(m, d)); };
+    auto ok = [&](const Bytes &d = {}) { replies.push_back(replyTo(m, 2, d)); };
     auto p1 = [&] { return uint8_t((p1Latch & p1Dir) | (0x0F & ~p1Dir)); };
     if (sub == SUB_CAL && verb == 0x14 && p.size() >= 6) {
         uint32_t a = be32(&p[0]);

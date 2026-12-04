@@ -1,0 +1,38 @@
+# The USB-6525's words: the eight relays at once, their state as last written
+# (INVALID until all eight are known since the open), the eight inputs, and
+# the DI reply's whole data word (DiRaw: for the bench, README "NI USB-6525").
+# BoWord is PINI NO and not autosaved, as the Bo records.
+# P, PORT; optional SCAN (the inputs')
+record(longout, "$(P)BoWord") {
+    field(DESC, "Relays P0.0-7, bit n = line n")
+    field(DTYP, "asynUInt32Digital")
+    field(OUT,  "@asynMask($(PORT),0,0xFF,2)DO")
+    field(DRVL, "0")
+    field(DRVH, "255")
+    field(LOPR, "0")
+    field(HOPR, "255")
+    field(PINI, "NO")
+}
+record(longin, "$(P)BoWord_RBV") {
+    field(DESC, "Relays as last written")
+    field(DTYP, "asynUInt32Digital")
+    field(INP,  "@asynMask($(PORT),0,0xFF,2)DO_WORD_RBV")
+    field(SCAN, "I/O Intr")
+    field(PINI, "YES")
+    field(LOPR, "0")
+    field(HOPR, "255")
+}
+record(longin, "$(P)BiWord") {
+    field(DESC, "Inputs P1.0-7, bit n = line n")
+    field(DTYP, "asynUInt32Digital")
+    field(INP,  "@asynMask($(PORT),0,0xFF,2)DI")
+    field(SCAN, "$(SCAN=1 second)")
+    field(LOPR, "0")
+    field(HOPR, "255")
+}
+record(longin, "$(P)DiRaw") {
+    field(DESC, "DI reply data word")
+    field(DTYP, "asynUInt32Digital")
+    field(INP,  "@asynMask($(PORT),0,0xFFFFFFFF,2)DI_RAW")
+    field(SCAN, "I/O Intr")
+}

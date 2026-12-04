@@ -12,73 +12,18 @@
  *   timed <c,c,...> <rate> <n> <range> <mode>
  *   ao <chan> <volts> | do <value> | di <port>
  * output lines: ep01 <hex>, result <...>, error <what>. */
-#include <deque>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 
 #include "NiUsb6008.h"
+#include "replay_transport.h"
 
 using namespace niusb;
 using namespace niusb::n6008;
+using namespace niusb::replay;
 
 namespace {
-
-struct Due {
-    size_t after;
-    Bytes data;
-};
-
-struct Replay {
-    std::deque<Due> ep81, ep82;
-    size_t writes = 0;
-};
-
-class ReplayTransport : public Transport {
-public:
-    explicit ReplayTransport(Replay &r) : r_(r) {}
-    void ctrlOut(uint8_t, uint16_t, uint16_t, const Bytes &, int) override { throw Error("replay: control out"); }
-    Bytes ctrlIn(uint8_t, uint16_t, uint16_t, uint16_t, int) override { throw Error("replay: control in"); }
-    void write(uint8_t ep, const Bytes &data, int) override
-    {
-        std::cout << "ep" << (ep < 16 ? "0" : "") << std::hex << int(ep) << std::dec << " " << toHex(data) << "\n";
-        r_.writes++;
-    }
-    Bytes read(uint8_t ep, size_t maxLen, int) override
-    {
-        std::deque<Due> &q = ep == EP_REPLY ? r_.ep81 : r_.ep82;
-        if (q.empty() || q.front().after > r_.writes)
-            throw Timeout("replay: nothing due on ep " + std::to_string(ep));
-        Bytes &x = q.front().data;
-        Bytes out(x.begin(), x.begin() + std::min(maxLen, x.size()));
-        x.erase(x.begin(), x.begin() + out.size());
-        if (x.empty())
-            q.pop_front();
-        return out;
-    }
-
-private:
-    Replay &r_;
-};
-
-class ReplayBus : public Bus {
-public:
-    explicit ReplayBus(Replay &r) : r_(r) {}
-    std::vector<UnitInfo> list() override
-    {
-        UnitInfo u;
-        u.bus = 1;
-        u.ports = {1};
-        u.pid = PID;
-        u.serial = "REPLAY";
-        return {u};
-    }
-    std::unique_ptr<Transport> open(const UnitInfo &) override { return std::make_unique<ReplayTransport>(r_); }
-    void sleep(double) override {}
-
-private:
-    Replay &r_;
-};
 
 Term mode(const std::string &s)
 {
@@ -99,7 +44,7 @@ int main(int argc, char **argv)
     }
     std::ifstream in(argv[1]);
     Replay r;
-    ReplayBus bus(r);
+    ReplayBus bus(r, PID);
     Device6008 dev(bus, "");
     std::string line;
     std::cout.precision(12);
@@ -117,11 +62,8 @@ int main(int argc, char **argv)
                 u.pid = PID;
                 u.serial = "REPLAY";
                 dev.adopt(std::make_unique<ReplayTransport>(r), u, fromHex(h));
-            } else if (op == "ep81" || op == "ep82") {
-                size_t after;
-                std::string h;
-                ls >> after >> h;
-                (op == "ep81" ? r.ep81 : r.ep82).push_back({after, fromHex(h)});
+            } else if (queue(r, op, ls)) {
+                continue;
             } else if (op == "open") {
                 dev.open();
                 std::cout << "result open " << toHex(dev.calMemory()) << "\n";

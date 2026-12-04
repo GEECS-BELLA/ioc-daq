@@ -21,6 +21,13 @@ only) over MCC's open uldaq library from our recipe in
   `tests/fixtures/daqmx-6008.json` the same way. Phases A and B passed on a
   USB-6008 from Linux (2026-11-18: the Python reference, the IOC over CA);
   owed: the soak and a replug while running.
+- **NI USB-6525** (`niusb/`, `NiUsb6525.*` and `drvNiUsb6525.cpp`, README "NI
+  USB-6525"): 8 relays and 8 inputs, no firmware; held to
+  `tests/fixtures/daqmx-6525.json`. The relays drive the VISA plungers: an
+  IOC start or reconnect never writes them unless `relays_off_at_open` (the
+  maintainer's open question), and a write never drives a line it does not
+  name while any line is unknown. Not merged before the bench proof on Linux
+  (the unit is in a Windows host until it is converted).
 - **Why ours.** No epics-containers image or ibek-support recipe carries
   measComp (checked 2026-10-30). uldaq is MIT and built from source here, so
   the image may be published (no decision 12 restriction). A LabJack driver,

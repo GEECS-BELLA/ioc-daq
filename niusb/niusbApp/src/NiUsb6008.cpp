@@ -49,15 +49,7 @@ static void pad4(Bytes &b)
 
 Bytes msg6008(uint8_t verb, uint8_t subsys, const Bytes &payload, uint16_t index, uint8_t kind, uint16_t ch)
 {
-    Bytes out;
-    uint16_t n = uint16_t(12 + payload.size());
-    put16(out, ch);
-    put16(out, n);
-    put16(out, uint16_t(n - 4));
-    out.insert(out.end(), {kind, verb, 0x02, subsys});
-    put16(out, index);
-    out.insert(out.end(), payload.begin(), payload.end());
-    return out;
+    return familyMsg(FAMILY, ch, verb, subsys, index, payload, kind);
 }
 
 Bytes calRead(uint32_t addr, uint16_t n)
@@ -214,17 +206,8 @@ void Device6008::attach(const UnitInfo &u)
 {
     t_ = bus_.open(u);
     info_ = u;
-    // Replies and samples left by an interrupted transaction (a killed or
-    // crashed IOC) would be taken for the answers to our first requests.
     for (uint8_t ep : {EP_REPLY, EP_SAMPLES})
-        for (int i = 0; i < 64; i++) {
-            try {
-                if (t_->read(ep, 512, 100).empty())
-                    break;
-            } catch (const Timeout &) {
-                break;
-            }
-        }
+        drain(*t_, ep, 512);
     setCal(readCal());
 }
 
@@ -232,22 +215,13 @@ Bytes Device6008::send(const Bytes &m)
 {
     if (!t_)
         throw TransportError(std::string("no ") + MODEL + " open");
-    t_->write(EP_CMD, m, 5000);
-    if (m.size() < 7 || m[6] != 1)
-        return {};
-    for (int stray = 0; stray < 64; stray++) {
-        Bytes r = t_->read(EP_REPLY, 512, int(replyTimeout * 1000));
-        if (r.size() >= 12 && r[0] == m[0] && r[1] == m[1])
-            return r;
-    }
-    throw TransportError("no reply on channel " + std::to_string(m[1]) + " among 64");
+    return exchange(*t_, m, 5000, int(replyTimeout * 1000));
 }
 
 Bytes Device6008::check(const Bytes &m)
 {
     Bytes r = send(m);
-    if (!r.empty() && r[11] != 2)
-        throw Error("refused (status " + std::to_string(r[11]) + "): " + toHex(m) + " -> " + toHex(r));
+    checkStatus(m, r);
     return r;
 }
 
@@ -410,14 +384,7 @@ std::vector<uint16_t> Device6008::aiTimedWords(const std::vector<int> &chans, do
         // a scan that failed (its samples never all came): stop it, refusals
         // tolerated, and drop late samples so the next read gets its own
         teardown();
-        for (int i = 0; i < 64; i++) {
-            try {
-                if (t_->read(EP_SAMPLES, 64, 100).empty())
-                    break;
-            } catch (const Timeout &) {
-                break;
-            }
-        }
+        drain(*t_, EP_SAMPLES, 64);
         throw;
     }
     teardown();

@@ -52,18 +52,6 @@ static uint16_t be16(const Bytes &b, size_t at)
     return uint16_t(b[at] << 8 | b[at + 1]);
 }
 
-static Bytes reply(const Bytes &m, uint8_t status, const Bytes &data = {})
-{
-    Bytes r = {m[0], m[1], 0, 0, 0, 0, 0x01, 0, 0, 0, 0, status};
-    r.insert(r.end(), data.begin(), data.end());
-    uint16_t n = uint16_t(r.size());
-    r[2] = uint8_t(n >> 8);
-    r[3] = uint8_t(n);
-    r[4] = uint8_t((n - 4) >> 8);
-    r[5] = uint8_t(n - 4);
-    return r;
-}
-
 static Bytes word(uint32_t v)
 {
     return {uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v)};
@@ -79,7 +67,7 @@ void FakeUnit::command(const Bytes &m)
     Bytes p(m.begin() + 12, m.end());
     if (kind == 0)
         return;  // an announce: the following transfer's length; nothing to answer
-    auto ok = [&](const Bytes &d = {}) { replies.push_back(reply(m, 2, d)); };
+    auto ok = [&](const Bytes &d = {}) { replies.push_back(replyTo(m, 2, d)); };
     if (sub == 0xFE || sub == 0xFF) {
         if (verb == 0x08) {
             fpgaArmed = sub;
@@ -100,7 +88,7 @@ void FakeUnit::command(const Bytes &m)
     }
     if (sub == 0x05 && verb == 0x08) {
         if (!(fpga0 && fpga1)) {
-            replies.push_back(reply(m, 6, word(0xFFFF3BB0)));
+            replies.push_back(replyTo(m, 6, word(0xFFFF3BB0)));
             return;
         }
         uint32_t off = be32(&p[0]), n = be32(&p[4]);
