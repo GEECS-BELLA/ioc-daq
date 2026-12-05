@@ -40,12 +40,13 @@ record(longin, "$(P)DiRaw") {
 # relays known after an IOC start or reconnect without typing a word. Any put
 # processes it (a page's command writes 1); its forward link's calcout always
 # computes 0 and writes it to BoWord, so the value sent never depends on what
-# was put. HIGH returns the button to Idle. PINI NO on both: a boot writes nothing.
+# was put. No HIGH: a momentary return to Idle would process the bo again and
+# write all-off a second time, undoing a relay written within that delay (seen
+# in CI). PINI NO on both: a boot writes nothing.
 record(bo, "$(P)AllOff") {
     field(DESC, "Every relay off (BoWord 0)")
     field(ZNAM, "Idle")
     field(ONAM, "All off")
-    field(HIGH, "0.5")
     field(PINI, "NO")
     field(FLNK, "$(P)AllOffWrite_")
 }
