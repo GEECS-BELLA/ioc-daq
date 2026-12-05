@@ -287,8 +287,8 @@ relays drive the VISA plungers (the line-to-plunger map and the unit's serial
 are in the facility's private records, not here). The protocol was decoded from USBPcap captures of NI-DAQmx 20 driving
 that unit on its Windows host (2026-12-03: a re-enumeration, DI reads, relay
 readbacks, relay writes, a task clear); `tests/fixtures/daqmx-6525.json` is
-cut from them by `tools/cut_fixture_6525.py`. **Code-complete, not
-hardware-verified**: the bench proof waits for the host's conversion to Linux.
+cut from them by `tools/cut_fixture_6525.py`. **Writes proven on the real
+unit (2026-12-04)**: bench steps 1, 3 and 4 below; steps 2, 5 and 6 owed.
 
 - **Protocol.** No firmware: the unit enumerates ready as `3923:71DF` (full
   speed, interface 0, bulk ep01 out and ep81 in, an interrupt ep83 not used)
@@ -312,7 +312,7 @@ hardware-verified**: the bench proof waits for the host's conversion to Linux.
   of them (the relay write only with `relays_off_at_open`); whether the unit
   needs the others after a cold power-up without NI's driver is a bench
   question.
-- **The relays at the open: an open question for the maintainer.** NI-DAQmx
+- **The relays at the open: decided (b), the maintainer, 2026-12-04.** NI-DAQmx
   writes every relay off when its driver starts the unit, right after the
   unit enumerates (captured on a root-hub re-enumeration; plug-in, power-up
   and the PC's boot are inferred to be the same), not when an application or
@@ -378,7 +378,7 @@ hardware-verified**: the bench proof waits for the host's conversion to Linux.
   Off and Known; the model.
 - **The bench proof on Linux** (after the host's conversion; the plungers'
   owner present and their go for each write), in order:
-  1. read-only: the unit found by serial, `Connected`, and the IOC's start
+  1. read-only (**done 2026-12-04**): the unit found by serial, `Connected`, and the IOC's start
      leaving every relay as it was (plungers seen before and after);
   2. inputs: drive one input line and read `Bi*` and `DiRaw`, to place the
      eight lines in the reply's word (the low byte is inferred; a DAQmx
