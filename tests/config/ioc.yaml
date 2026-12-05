@@ -74,6 +74,7 @@ entities:
       dbgf NITEST4:Bo2_Known
       dbpf NITEST4:AllOff 1
       dbpf NITEST4:Bo3 1
+      dbpf NITEST4:AllOff 0
       dbpf NITEST:Ao2 2.5
       dbpf NITEST:Bo1 1
       dbpf NITEST:WaveDigNumChans 3

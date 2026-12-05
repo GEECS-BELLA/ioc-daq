@@ -104,8 +104,9 @@ entity_models:
 
   - name: USB6525
     description: |-
-      One NI USB-6525 as an asyn port: Bo1-8 (the eight relays, P0.0-7) and
-      BoWord, Bi1-8 (the eight isolated inputs, P1.0-7, read every second) and
+      One NI USB-6525 as an asyn port: Bo1-8 (the eight relays, P0.0-7),
+      BoWord, and AllOff (a put of 1 writes every relay off: the one-press way
+      to make the relays known after a start), Bi1-8 (the eight isolated inputs, P1.0-7, read every second) and
       BiWord, and the unit's identity, connection and last error. The 6525
       has no relay readback: Bo<n>_RBV and BoWord_RBV are the state last
       written since the unit was opened, INVALID while unknown. The relay

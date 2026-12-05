@@ -37,10 +37,11 @@ record(longin, "$(P)DiRaw") {
     field(SCAN, "I/O Intr")
 }
 # AllOff: one press writes every relay off (BoWord 0), the step that makes the
-# relays known after an IOC start or reconnect without typing a word. Any put
-# processes it (a page's command writes 1); its forward link's calcout always
-# computes 0 and writes it to BoWord, so the value sent never depends on what
-# was put. No HIGH: a momentary return to Idle would process the bo again and
+# relays known after an IOC start or reconnect without typing a word (the
+# operator's alternative to relays_off_at_open's write at every open). A put of
+# 1, "All off" (a page's command), writes BoWord 0; a put of 0, "Idle", writes
+# nothing: the calcout reads AllOff and outputs OCAL 0 only when it is
+# non-zero. Its value is the last put, not the relays' state: read BoWord_RBV. No HIGH: a momentary return to Idle would process the bo again and
 # write all-off a second time, undoing a relay written within that delay (seen
 # in CI). PINI NO on both: a boot writes nothing.
 record(bo, "$(P)AllOff") {
@@ -52,9 +53,11 @@ record(bo, "$(P)AllOff") {
 }
 record(calcout, "$(P)AllOffWrite_") {
     field(DESC, "AllOff's write: BoWord 0")
-    field(CALC, "0")
-    field(OOPT, "Every Time")
-    field(DOPT, "Use CALC")
+    field(INPA, "$(P)AllOff NPP")
+    field(CALC, "A")
+    field(OOPT, "When Non-zero")
+    field(DOPT, "Use OCAL")
+    field(OCAL, "0")
     field(OUT,  "$(P)BoWord PP")
     field(PINI, "NO")
 }
