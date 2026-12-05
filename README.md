@@ -13,7 +13,7 @@ pvlogging and autosave, plus:
 | calc | R3-7-5 | upstream ibek-support recipe (calcout records in measComp's databases) | tier 1, dependency |
 | measComp | master 9c8e01e (2026-07-13) | [epics-modules/measComp](https://github.com/epics-modules/measComp) (APS, Mark Rivers), our recipe `ibek-support-geecs/measComp/` | tier 1, dependency; no LICENSE file (below) |
 | uldaq | v1.2.2 (f87594f; it reports itself as 1.2.0, the IOC's `ULVersion`) | [mccdaq/uldaq](https://github.com/mccdaq/uldaq), MCC's UL for Linux, MIT, built from source by the measComp recipe | vendor, open source |
-| niusb | this repository (`niusb/`, recipe `ibek-support-geecs/niusb/`) | ours: NI USB-621x and USB-6008 over libusb-1.0, from our decoding of the USB protocol; no NI code | written |
+| niusb | this repository (`niusb/`, recipe `ibek-support-geecs/niusb/`) | ours: NI USB-621x, USB-6008 and USB-6525 over libusb-1.0, from our decoding of the USB protocol; no NI code | written |
 
 No epics-containers image or ibek-support recipe carries measComp (checked
 2026-10-30, GitHub code search included), hence this one. First device: an
@@ -113,8 +113,8 @@ From measComp 9c8e01e's `drvMultiFunction.cpp` and its templates:
 ### Testing without hardware
 
 measComp: none yet (measComp has no simulation mode). niusb: the entity's
-`simulate: true` runs the unit on the driver's fake ("NI USB-621x" and "NI
-USB-6008" below), and the CI instance (`tests/config/ioc.yaml`) checks its
+`simulate: true` runs the unit on the driver's fake ("NI USB-621x", "NI
+USB-6008" and "NI USB-6525" below), and the CI instance (`tests/config/ioc.yaml`) checks its
 loopbacks.
 
 ## NI USB-621x
@@ -277,6 +277,133 @@ exact, timed AI up to 10 kS/s × 2000.
   Python ones, and the C++ driver runs against the fake (loopbacks,
   refusals, unplug and replug, an open that writes nothing). CI's simulated
   6008 (`run-tests.sh`): Ao1 → Ai1, Bo1 → Bi1, a WaveDig scan, the model.
+
+## NI USB-6525
+
+The USB-6525 (8 solid-state relays on port 0, 8 isolated inputs on port 1,
+digital only) on the same module, `niusb` (`NiUsb6525.*`, `drvNiUsb6525.cpp`,
+the entity `niusb.USB6525`). First unit: GEECS's `U_VisaPlungers`, whose
+relays drive the VISA plungers (the line-to-plunger map and the unit's serial
+are in the facility's private records, not here). The protocol was decoded from USBPcap captures of NI-DAQmx 20 driving
+that unit on its Windows host (2026-12-03: a re-enumeration, DI reads, relay
+readbacks, relay writes, a task clear); `tests/fixtures/daqmx-6525.json` is
+cut from them by `tools/cut_fixture_6525.py`. **Writes proven on the real
+unit (2026-12-04)**: bench steps 1, 3 and 4 below; steps 2, 5 and 6 owed.
+
+- **Protocol.** No firmware: the unit enumerates ready as `3923:71DF` (full
+  speed, interface 0, bulk ep01 out and ep81 in, an interrupt ep83 not used)
+  and keeps that ID through a re-enumeration. The 621x's framing with family
+  byte 04; every message is kind 1 and gets one ep81 reply (byte 11 the
+  status). The relays: `09 04 02`, payload mask (u32) and value (u32), bit n
+  = line n; NI-DAQmx sends one per write, always mask `ff` with the whole
+  byte. The inputs: `08 04 02`, no payload; the reply's data is one u32
+  (`00010010000c010000000002` + 4 bytes). A DI task's start sends `0a 04 05`
+  with `00000003` first, once per task. A relay readback makes no USB
+  traffic: NI-DAQmx answers it from memory.
+- **The DI decode is partly inferred.** Every input was low in every capture,
+  so the reply's data word was `00000000` each time: which byte holds the
+  eight lines is not shown. The driver takes the word's low byte (where the
+  write puts the relay byte); `DiRaw` shows the whole word for the bench.
+- **What NI-DAQmx does at the unit's start** (after enumeration, before any
+  task; the plug-in section): its three channel-0 status queries (the
+  621x's), then `09 04 04`, the relays all off (`09 04 02` mask ff value 00),
+  `08 04 05` with `ffffffff ffffffff`, `0a 04 05` with `000001f4`, `10 04
+  07`, `09 04 0a`. Only the relay write is understood. The driver sends none
+  of them (the relay write only with `relays_off_at_open`); whether the unit
+  needs the others after a cold power-up without NI's driver is a bench
+  question.
+- **The relays at the open: decided (b), the maintainer, 2026-12-04.** NI-DAQmx
+  writes every relay off when its driver starts the unit, right after the
+  unit enumerates (captured on a root-hub re-enumeration; plug-in, power-up
+  and the PC's boot are inferred to be the same), not when an application or
+  a task starts: a DAQmx task's create and start send nothing to the relays.
+  The unit is bus-powered (its configuration descriptor), so after a real
+  replug or power-up its solid-state relays are already off and NI's all-off
+  changes nothing; the only new effect of an all-off at our open would be
+  after a software-only reconnect. An IOC restart or reconnect is the
+  application's case, with the unit powered and the plungers where they
+  were. So the default is (b): **the open writes nothing to the relays**,
+  and each relay's state is unknown until written. The entity's
+  `relays_off_at_open: true` gives (a), NI's all-off, at every open: the
+  IOC's start and every reconnect after a USB error, which would pull every
+  plunger out on a USB glitch.
+- **The unit ignores the mask: every write is the whole byte.** On the bench
+  (2026-12-04) `Bo1` On, then `Bo2` On sent with mask `02` while lines 2-7
+  were unknown, turned line 0 off: the unit takes a write's value as the whole
+  relay byte. NI-DAQmx always sends mask `ff` with the byte it keeps in memory,
+  so it never shows. The driver does the same: every write is mask `ff` and the
+  whole byte (the lines written changed, the others as known). A write naming
+  some lines (`Bo1`-`Bo8`) is refused, nothing sent, until every line is known
+  since the open: one `BoWord` write, or `relays_off_at_open`. A refused write
+  sets the record's write alarm and logs the reason (`LastError` too, but
+  `LastError` is the last USB exchange's status: the next input read, about
+  a second later, clears it, as on the 621x and the 6008); the readbacks stay
+  as they were.
+  The relay records (`Bo1`-`Bo8`, `BoWord`) are `PINI` NO with no autosave, so
+  an IOC start never re-asserts an old state. A write the unit refuses leaves
+  every line unknown; a USB error forgets them all.
+  What (b) means in operation: after every IOC start and every USB
+  reconnect no single relay can be moved until someone writes `BoWord`, and
+  that write drives all eight lines, so its value must be the relays' actual
+  state (seen, or the state everyone agrees to set: all off). A `BoWord`
+  written as a neutral "make them known" step moves every relay whose value
+  differs. Under (a) one-line control returns at once, at the cost of all
+  relays off at every open; the inputs are not known to sense the relays.
+  An application's panel needs a deliberate whole-byte step for this, not a
+  `Bo<n>` that is refused.
+- **Records** (`Db/USB6525.substitutions`): `Bo1`-`Bo8` (relays P0.0-7, Off
+  and On) with `Bo<n>_RBV` (the state last written since the open, UDF
+  INVALID while unknown; from the driver's memory, no USB traffic), `BoWord`
+  (0-255) with `BoWord_RBV` (UDF INVALID until all eight are known), `Bi1`-`Bi8`
+  (inputs P1.0-7, `SCAN` 1 s, each a USB read) and `BiWord`, `DiRaw`,
+  `Bo<n>_Known` (Unknown, MAJOR, or Known: for a client or panel that shows
+  `Bo<n>_RBV`'s value without its severity, which would read Off), and
+  `Model`, `SerialNumber`, `Connected`, `LastError` (and `Firmware`, which
+  says none is needed).
+- **Reconnects** as the 6008: a USB error closes the unit, the next request
+  reopens it at most every 5 s, the libusb bus takes a new context for each
+  scan while no unit is open.
+- **Not done:** the interrupt endpoint (change detection), the input filter
+  and the counter (`ctr0` in DAQmx).
+- **Tests.** The C++ driver replays the fixture (`tests/test_cpp.py`): DI
+  reads, the clear's DI read and 18 `BoWord` writes are NI-DAQmx's messages
+  byte for byte; with `relays_off_at_open` the open sends exactly NI's
+  all-off and nothing else of its start. Against the fake
+  (`tests/cpp/niusb6525_fake.cpp`): an open writes nothing and leaves the
+  unit's relays, a one-line write refused (nothing sent) while lines are
+  unknown, the whole byte once all are known, a refusal by the unit, an
+  unplug and reopen (one-line writes refused again), the option. CI's
+  simulated 6525 (`run-tests.sh`): at the open `BoWord_RBV` INVALID and
+  `Bo2_Known` Unknown; after `BoWord 0`, Bo3 → Bi3, `Bo3_RBV` On, `Bo1_RBV`
+  Off and Known; the model.
+- **The bench proof on Linux** (after the host's conversion; the plungers'
+  owner present and their go for each write), in order:
+  1. read-only (**done 2026-12-04**): the unit found by serial, `Connected`, and the IOC's start
+     leaving every relay as it was (plungers seen before and after);
+  2. inputs: drive one input line and read `Bi*` and `DiRaw`, to place the
+     eight lines in the reply's word (the low byte is inferred; a DAQmx
+     capture with one input high, before the conversion, settles it too);
+  3. one relay with another relay on: **done 2026-12-04**. The masked form
+     (a one-line write while others were unknown) turned the other relay
+     off: the unit ignores the mask. The driver now sends the whole byte and
+     refuses a one-line write until every line is known; with that, a
+     second relay written left the first on, and turning one off left the
+     other on (the owner watching);
+  4. each relay against the line-to-plunger map: **done 2026-12-04** by
+     `BoWord` (one line at a time), every line its expected plunger;
+     `Bo<n>` on and off after a `BoWord`, as step 3;
+  5. a cold power-up of the unit with no NI driver ever on that host: DI
+     and relay writes work without NI's start messages;
+  6. an IOC restart with relays on: the relays and plungers unchanged (with
+     `relays_off_at_open`, all off once), and a `Bo<n>` refused until a
+     `BoWord`. A replug cannot show this (the
+     unit is bus-powered, so its relays drop with the power): there, expect
+     every relay off, every readback INVALID and `Bo<n>_Known` Unknown, and
+     no relay message in an `asynTrace` or a USB trace.
+- **For the GEECS instance:** line 0 is VisaPlunger8 and line 7
+  VisaPlunger1 (the geecs-epics map), so `Bo1` is Plunger 8: the instance
+  should name each plunger on its record (an alias or DESC) so nobody puts
+  `Bo1` meaning Plunger 1.
 
 ## Build
 

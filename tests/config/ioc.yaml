@@ -50,6 +50,15 @@ entities:
     P: "NITEST3:"
     simulate: true
 
+  # and a USB-6525 on its fake: relay n loops back to input n (Bo3 -> Bi3).
+  # nothing known at the open (BoWord_RBV INVALID, Bo2 Unknown); BoWord 0 makes
+  # every line known, then Bo3 is written (a one-line write refused before that
+  # is tests/cpp's niusb6525_fake: here its error line would fail the startup check)
+  - type: niusb.USB6525
+    name: NI4
+    P: "NITEST4:"
+    simulate: true
+
   - type: epics.PostStartupCommand
     command: |
       # let iocInit's PINI writes finish first: without this wait, on a slow
@@ -61,6 +70,10 @@ entities:
       dbpf NITEST3:WaveDigNumChans 2
       dbpf NITEST3:WaveDigNumPoints 100
       dbpf NITEST3:WaveDigRun 1
+      dbgf NITEST4:BoWord_RBV.SEVR
+      dbgf NITEST4:Bo2_Known
+      dbpf NITEST4:BoWord 0
+      dbpf NITEST4:Bo3 1
       dbpf NITEST:Ao2 2.5
       dbpf NITEST:Bo1 1
       dbpf NITEST:WaveDigNumChans 3
@@ -77,3 +90,11 @@ entities:
       dbgf NITEST3:Bi1
       dbgf NITEST3:Model
       dbgf NITEST3:WaveDig1
+      dbgf NITEST4:Model
+      dbgf NITEST4:Bi3
+      dbgf NITEST4:BiWord
+      dbgf NITEST4:Bo3_RBV
+      dbgf NITEST4:Bo1_RBV
+      dbgf NITEST4:Bo1_Known
+      dbgf NITEST4:Bo3_Known
+      dbgf NITEST4:DiRaw

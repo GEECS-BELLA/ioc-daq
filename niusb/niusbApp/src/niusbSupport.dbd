@@ -1,2 +1,3 @@
 registrar("niUsb621xRegister")
 registrar("niUsb6008Register")
+registrar("niUsb6525Register")

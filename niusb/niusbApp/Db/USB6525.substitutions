@@ -1,0 +1,35 @@
+# The USB-6525: eight relays (P0, Bo1-8 for lines 0-7) and eight isolated
+# inputs (P1, Bi1-8), the 6008's and 621x's record names where the meaning is
+# the same. Macros: P, PORT (from the entity); the templates at the image's
+# /epics/support/niusb/db.
+file "/epics/support/niusb/db/niusbDevice.template" { pattern {} {} }
+
+file "/epics/support/niusb/db/niusbRelay.template"
+{
+pattern
+{ N, LINE, MASK }
+{ 1, 0, 0x1 }
+{ 2, 1, 0x2 }
+{ 3, 2, 0x4 }
+{ 4, 3, 0x8 }
+{ 5, 4, 0x10 }
+{ 6, 5, 0x20 }
+{ 7, 6, 0x40 }
+{ 8, 7, 0x80 }
+}
+
+file "/epics/support/niusb/db/niusbBi.template"
+{
+pattern
+{ N, LINE, MASK, DPORT }
+{ 1, 0, 0x1, P1 }
+{ 2, 1, 0x2, P1 }
+{ 3, 2, 0x4, P1 }
+{ 4, 3, 0x8, P1 }
+{ 5, 4, 0x10, P1 }
+{ 6, 5, 0x20, P1 }
+{ 7, 6, 0x40, P1 }
+{ 8, 7, 0x80, P1 }
+}
+
+file "/epics/support/niusb/db/niusb6525.template" { pattern {} {} }

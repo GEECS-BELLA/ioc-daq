@@ -1,5 +1,6 @@
 """The C++ driver (niusb/, built natively) against the NI-DAQmx capture, the
 Python reference and the fake."""
+import json
 import os
 import shutil
 import subprocess
@@ -122,5 +123,88 @@ def test_6008_results_match_python(tools, tmp_path, case):
 
 def test_6008_fake(tools):
     out = subprocess.run([os.path.join(tools, "niusb6008_fake")], capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout
+    assert "FAIL" not in out.stdout
+
+
+# ------------------------------------------------------------------ USB-6525
+FIXTURE6525 = os.path.join(HERE, "fixtures", "daqmx-6525.json")
+RELAY_OFF = "000100140010010904020000000000ff00000000"   # mask ff, every relay off
+DI_START, DI_READ = "00010010000c010a0405000000000003", "0001000c0008010804020000"
+
+
+def fixture6525():
+    with open(FIXTURE6525) as f:
+        return json.load(f)["sections"]
+
+
+def relay_values(events):
+    """The relay byte of each of NI-DAQmx's relay writes (mask ff), in order."""
+    out = []
+    for ev in events:
+        h = ev.get("hex", "")
+        if ev.get("out") == "ep01" and h[14:20] == "090402":
+            assert h[24:32] == "000000ff", "NI-DAQmx wrote a mask other than ff"
+            out.append(h[-2:])
+    return out
+
+
+def run6525(tools, tmp_path, sections, names, calls):
+    path = tmp_path / "script6525.txt"
+    lines = ["ep81 %d %s" % (after, h) for ep, after, h in replay6008.gated(sections, names)]
+    path.write_text("\n".join(lines + calls) + "\n")
+    out = subprocess.run([os.path.join(tools, "niusb6525_replay"), str(path)], check=True, capture_output=True,
+                         text=True)
+    lines = out.stdout.splitlines()
+    assert not [x for x in lines if x.startswith("error")], lines
+    return lines
+
+
+def test_6525_di_matches_daqmx(tools, tmp_path):
+    """Five reads in one DI task: NI-DAQmx's task start once, then a read each."""
+    sections = fixture6525()
+    lines = run6525(tools, tmp_path, sections, ["di-read"], ["open"] + ["di"] * 5)
+    assert replay6008.requests(lines) == replay6008.expected(sections, ["di-read"])
+    assert [x for x in lines if x.startswith("result di")] == ["result di 0 raw 0"] * 5
+
+
+def test_6525_clear_matches_daqmx(tools, tmp_path):
+    sections = fixture6525()
+    lines = run6525(tools, tmp_path, sections, ["clear"], ["open", "di"])
+    assert replay6008.requests(lines) == replay6008.expected(sections, ["clear"])
+
+
+def test_6525_relay_words_match_daqmx(tools, tmp_path):
+    """Whole-byte writes (BoWord) are NI-DAQmx's messages byte for byte."""
+    sections = fixture6525()
+    values = relay_values(sections["relay-writes"])
+    assert values == ["01", "00", "02", "00", "04", "00", "08", "00", "10", "00", "20", "00", "40", "00", "80", "00",
+                      "a5", "00"]
+    lines = run6525(tools, tmp_path, sections, ["relay-writes"], ["open"] + ["relay %s ff" % v for v in values])
+    assert replay6008.requests(lines) == replay6008.expected(sections, ["relay-writes"])
+    assert [x for x in lines if x.startswith("result relay")][-1] == "result relay 0 known 255"
+
+
+def test_6525_plugin(tools, tmp_path):
+    """NI-DAQmx's start of the unit: our open sends none of it but, with
+    relays_off_at_open, its all-off message; the DI task after it is ours."""
+    events = fixture6525()["plug-in"]
+    sent = [ev["hex"] for ev in events if ev.get("out") == "ep01"]
+    assert RELAY_OFF in sent and sent[-2:] == [DI_START, DI_READ]
+    # keep only the exchanges our driver makes: the all-off and the DI task
+    keep, out = {RELAY_OFF, DI_START, DI_READ}, []
+    for i, ev in enumerate(events):
+        if ev.get("out") == "ep01" and ev["hex"] in keep:
+            out += [ev, events[i + 1]]
+    sections = {"ours": out}
+    lines = run6525(tools, tmp_path, sections, ["ours"], ["open-off", "di"])
+    assert replay6008.requests(lines) == ["ep01 " + h for h in (RELAY_OFF, DI_START, DI_READ)]
+    assert "result open REPLAY known 255" in lines
+    lines = run6525(tools, tmp_path, {"ours": out[2:]}, ["ours"], ["open", "di"])
+    assert replay6008.requests(lines) == ["ep01 " + h for h in (DI_START, DI_READ)]
+
+
+def test_6525_fake(tools):
+    out = subprocess.run([os.path.join(tools, "niusb6525_fake")], capture_output=True, text=True)
     assert out.returncode == 0, out.stdout
     assert "FAIL" not in out.stdout

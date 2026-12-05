@@ -1,0 +1,35 @@
+# One relay of the USB-6525 (port 0, MASK 0x1 .. 0x80), named as the other
+# models' Bo records, and its state as last written since the unit was opened:
+# the 6525 has no relay readback. PINI NO and no autosave: an IOC start never
+# re-asserts an old state. Bo$(N)_RBV is INVALID while the line is unknown
+# (not written since the open); it reads the driver's memory, not the unit.
+# Bo$(N)_Known says so as a value (Unknown, MAJOR), for a client or panel
+# that shows Bo$(N)_RBV's value without its severity.
+# P, PORT, N, LINE (N - 1), MASK
+record(bo, "$(P)Bo$(N)") {
+    field(DESC, "Relay P0.$(LINE)")
+    field(DTYP, "asynUInt32Digital")
+    field(OUT,  "@asynMask($(PORT),0,$(MASK),2)DO")
+    field(ZNAM, "Off")
+    field(ONAM, "On")
+    field(PINI, "NO")
+}
+record(bi, "$(P)Bo$(N)_RBV") {
+    field(DESC, "Relay P0.$(LINE) as last written")
+    field(DTYP, "asynUInt32Digital")
+    field(INP,  "@asynMask($(PORT),$(LINE),$(MASK),2)DO_RBV")
+    field(SCAN, "I/O Intr")
+    field(PINI, "YES")
+    field(ZNAM, "Off")
+    field(ONAM, "On")
+}
+record(bi, "$(P)Bo$(N)_Known") {
+    field(DESC, "Relay P0.$(LINE) state known")
+    field(DTYP, "asynUInt32Digital")
+    field(INP,  "@asynMask($(PORT),0,$(MASK),2)DO_KNOWN")
+    field(SCAN, "I/O Intr")
+    field(PINI, "YES")
+    field(ZNAM, "Unknown")
+    field(ZSV,  "MAJOR")
+    field(ONAM, "Known")
+}

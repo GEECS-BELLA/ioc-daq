@@ -74,12 +74,31 @@ static Bytes frame(uint16_t ch, const Bytes &body)
     return out;
 }
 
-Bytes msg(uint16_t ch, uint8_t verb, uint8_t subsys, uint16_t index, const Bytes &payload, uint8_t kind)
+Bytes familyMsg(uint8_t family, uint16_t ch, uint8_t verb, uint8_t subsys, uint16_t index, const Bytes &payload,
+                uint8_t kind)
 {
-    Bytes body = {kind, verb, 0x03, subsys};
+    Bytes body = {kind, verb, family, subsys};
     put16(body, index);
     body.insert(body.end(), payload.begin(), payload.end());
     return frame(ch, body);
+}
+
+Bytes msg(uint16_t ch, uint8_t verb, uint8_t subsys, uint16_t index, const Bytes &payload, uint8_t kind)
+{
+    return familyMsg(0x03, ch, verb, subsys, index, payload, kind);
+}
+
+Bytes replyTo(const Bytes &m, uint8_t status, const Bytes &data)
+{
+    Bytes r = {m.size() > 0 ? m[0] : uint8_t(0), m.size() > 1 ? m[1] : uint8_t(0), 0, 0, 0, 0, 0x01, 0, 0, 0, 0,
+               status};
+    r.insert(r.end(), data.begin(), data.end());
+    uint16_t n = uint16_t(r.size());
+    r[2] = uint8_t(n >> 8);
+    r[3] = uint8_t(n);
+    r[4] = uint8_t((n - 4) >> 8);
+    r[5] = uint8_t(n - 4);
+    return r;
 }
 
 Bytes announce(uint16_t ch, uint16_t pipe, uint32_t nbytes)

@@ -1,7 +1,8 @@
-# One digital input of P0 (MASK 0x1, 0x2, 0x4, 0x8), as measComp's Bi records.
-# P, PORT, N, LINE (N - 1), MASK; optional SCAN
+# One digital input (MASK 0x1, 0x2, 0x4, ...), as measComp's Bi records: of
+# P0 by default; DPORT names another port (the USB-6525's inputs are P1).
+# P, PORT, N, LINE (N - 1), MASK; optional SCAN, DPORT
 record(bi, "$(P)Bi$(N)") {
-    field(DESC, "P0.$(LINE) input")
+    field(DESC, "$(DPORT=P0).$(LINE) input")
     field(DTYP, "asynUInt32Digital")
     field(INP,  "@asynMask($(PORT),0,$(MASK),2)DI")
     field(SCAN, "$(SCAN=1 second)")
