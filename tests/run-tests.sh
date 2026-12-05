@@ -77,7 +77,7 @@ elif ! echo "${result}" | grep -A1 "dbgf NITEST3:WaveDig1" | grep -Eq "DBF_DOUBL
 fi
 
 # the NI USB-6525 on its fake: nothing known at the open (BoWord_RBV INVALID,
-# Bo2 Unknown); after BoWord 0, Bo3 ->
+# Bo2 Unknown); after AllOff (BoWord 0 by its calcout), Bo3 ->
 # Bi3 (and BiWord 4), Bo3's readback from the driver's memory, Bo1 known Off
 if ! echo "${result}" | grep -A1 "dbgf NITEST4:Model" | grep -q "USB-6525"; then
     echo "ERROR: the NI USB-6525 fake's model not as expected"

@@ -354,7 +354,10 @@ unit (2026-12-04)**: bench steps 1, 3 and 4 below; steps 2, 5 and 6 owed.
 - **Records** (`Db/USB6525.substitutions`): `Bo1`-`Bo8` (relays P0.0-7, Off
   and On) with `Bo<n>_RBV` (the state last written since the open, UDF
   INVALID while unknown; from the driver's memory, no USB traffic), `BoWord`
-  (0-255) with `BoWord_RBV` (UDF INVALID until all eight are known), `Bi1`-`Bi8`
+  (0-255) with `BoWord_RBV` (UDF INVALID until all eight are known), `AllOff`
+  (one put of anything writes `BoWord` 0 through its `calcout`, so a page's
+  one-click button makes the relays known after a start: every relay off),
+  `Bi1`-`Bi8`
   (inputs P1.0-7, `SCAN` 1 s, each a USB read) and `BiWord`, `DiRaw`,
   `Bo<n>_Known` (Unknown, MAJOR, or Known: for a client or panel that shows
   `Bo<n>_RBV`'s value without its severity, which would read Off), and

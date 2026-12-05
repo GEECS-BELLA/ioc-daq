@@ -36,3 +36,24 @@ record(longin, "$(P)DiRaw") {
     field(INP,  "@asynMask($(PORT),0,0xFFFFFFFF,2)DI_RAW")
     field(SCAN, "I/O Intr")
 }
+# AllOff: one press writes every relay off (BoWord 0), the step that makes the
+# relays known after an IOC start or reconnect without typing a word. Any put
+# processes it (a page's command writes 1); its forward link's calcout always
+# computes 0 and writes it to BoWord, so the value sent never depends on what
+# was put. HIGH returns the button to Idle. PINI NO on both: a boot writes nothing.
+record(bo, "$(P)AllOff") {
+    field(DESC, "Every relay off (BoWord 0)")
+    field(ZNAM, "Idle")
+    field(ONAM, "All off")
+    field(HIGH, "0.5")
+    field(PINI, "NO")
+    field(FLNK, "$(P)AllOffWrite_")
+}
+record(calcout, "$(P)AllOffWrite_") {
+    field(DESC, "AllOff's write: BoWord 0")
+    field(CALC, "0")
+    field(OOPT, "Every Time")
+    field(DOPT, "Use CALC")
+    field(OUT,  "$(P)BoWord PP")
+    field(PINI, "NO")
+}
