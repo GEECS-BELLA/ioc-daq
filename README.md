@@ -335,7 +335,10 @@ hardware-verified**: the bench proof waits for the host's conversion to Linux.
   whole byte (the lines written changed, the others as known). A write naming
   some lines (`Bo1`-`Bo8`) is refused, nothing sent, until every line is known
   since the open: one `BoWord` write, or `relays_off_at_open`. A refused write
-  sets the record's alarm and `LastError`; the readbacks stay as they were.
+  sets the record's write alarm and logs the reason (`LastError` too, but
+  `LastError` is the last USB exchange's status: the next input read, about
+  a second later, clears it, as on the 621x and the 6008); the readbacks stay
+  as they were.
   The relay records (`Bo1`-`Bo8`, `BoWord`) are `PINI` NO with no autosave, so
   an IOC start never re-asserts an old state. A write the unit refuses leaves
   every line unknown; a USB error forgets them all.
