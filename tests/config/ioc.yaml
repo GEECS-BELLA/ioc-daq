@@ -51,7 +51,7 @@ entities:
     simulate: true
 
   # and a USB-6525 on its fake: relay n loops back to input n (Bo3 -> Bi3).
-  # nothing known at the open (BoWord_RBV INVALID, Bo2 Unknown); BoWord 0 makes
+  # nothing known at the open (BoWord_RBV INVALID, Bo2 Unknown); AllOff (BoWord 0) makes
   # every line known, then Bo3 is written (a one-line write refused before that
   # is tests/cpp's niusb6525_fake: here its error line would fail the startup check)
   - type: niusb.USB6525
@@ -72,8 +72,9 @@ entities:
       dbpf NITEST3:WaveDigRun 1
       dbgf NITEST4:BoWord_RBV.SEVR
       dbgf NITEST4:Bo2_Known
-      dbpf NITEST4:BoWord 0
+      dbpf NITEST4:AllOff 1
       dbpf NITEST4:Bo3 1
+      dbpf NITEST4:AllOff 0
       dbpf NITEST:Ao2 2.5
       dbpf NITEST:Bo1 1
       dbpf NITEST:WaveDigNumChans 3
