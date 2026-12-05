@@ -342,6 +342,15 @@ hardware-verified**: the bench proof waits for the host's conversion to Linux.
   The relay records (`Bo1`-`Bo8`, `BoWord`) are `PINI` NO with no autosave, so
   an IOC start never re-asserts an old state. A write the unit refuses leaves
   every line unknown; a USB error forgets them all.
+  What (b) means in operation: after every IOC start and every USB
+  reconnect no single relay can be moved until someone writes `BoWord`, and
+  that write drives all eight lines, so its value must be the relays' actual
+  state (seen, or the state everyone agrees to set: all off). A `BoWord`
+  written as a neutral "make them known" step moves every relay whose value
+  differs. Under (a) one-line control returns at once, at the cost of all
+  relays off at every open; the inputs are not known to sense the relays.
+  An application's panel needs a deliberate whole-byte step for this, not a
+  `Bo<n>` that is refused.
 - **Records** (`Db/USB6525.substitutions`): `Bo1`-`Bo8` (relays P0.0-7, Off
   and On) with `Bo<n>_RBV` (the state last written since the open, UDF
   INVALID while unknown; from the driver's memory, no USB traffic), `BoWord`
@@ -361,25 +370,33 @@ hardware-verified**: the bench proof waits for the host's conversion to Linux.
   byte for byte; with `relays_off_at_open` the open sends exactly NI's
   all-off and nothing else of its start. Against the fake
   (`tests/cpp/niusb6525_fake.cpp`): an open writes nothing and leaves the
-  unit's relays, the masked and whole-byte forms, the known lines, a
-  refusal, an unplug and reopen, the option. CI's simulated 6525
-  (`run-tests.sh`): Bo3 → Bi3, Bo3_RBV, Bo1_RBV INVALID, the model.
+  unit's relays, a one-line write refused (nothing sent) while lines are
+  unknown, the whole byte once all are known, a refusal by the unit, an
+  unplug and reopen (one-line writes refused again), the option. CI's
+  simulated 6525 (`run-tests.sh`): at the open `BoWord_RBV` INVALID and
+  `Bo2_Known` Unknown; after `BoWord 0`, Bo3 → Bi3, `Bo3_RBV` On, `Bo1_RBV`
+  Off and Known; the model.
 - **The bench proof on Linux** (after the host's conversion; the plungers'
-  owner present and his go for each write), in order:
+  owner present and their go for each write), in order:
   1. read-only: the unit found by serial, `Connected`, and the IOC's start
      leaving every relay as it was (plungers seen before and after);
   2. inputs: drive one input line and read `Bi*` and `DiRaw`, to place the
      eight lines in the reply's word (the low byte is inferred; a DAQmx
      capture with one input high, before the conversion, settles it too);
-  3. one relay by the masked form with another relay on: only the named
-     line moves (the mask honoured); if not, the masked form is dropped and
-     an unknown line refuses its write;
-  4. each relay on and off by `Bo<n>`, then `BoWord`, against the
-     line-to-plunger map; `Bo<n>_RBV`;
+  3. one relay with another relay on: **done 2026-12-04**. The masked form
+     (a one-line write while others were unknown) turned the other relay
+     off: the unit ignores the mask. The driver now sends the whole byte and
+     refuses a one-line write until every line is known; with that, a
+     second relay written left the first on, and turning one off left the
+     other on (the owner watching);
+  4. each relay against the line-to-plunger map: **done 2026-12-04** by
+     `BoWord` (one line at a time), every line its expected plunger;
+     `Bo<n>` on and off after a `BoWord`, as step 3;
   5. a cold power-up of the unit with no NI driver ever on that host: DI
      and relay writes work without NI's start messages;
   6. an IOC restart with relays on: the relays and plungers unchanged (with
-     `relays_off_at_open`, all off once). A replug cannot show this (the
+     `relays_off_at_open`, all off once), and a `Bo<n>` refused until a
+     `BoWord`. A replug cannot show this (the
      unit is bus-powered, so its relays drop with the power): there, expect
      every relay off, every readback INVALID and `Bo<n>_Known` Unknown, and
      no relay message in an `asynTrace` or a USB trace.

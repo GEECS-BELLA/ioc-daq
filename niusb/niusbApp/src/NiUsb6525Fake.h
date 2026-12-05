@@ -1,8 +1,8 @@
 /* A device-level fake of the USB-6525 (geecs-epics decision 13): a Bus whose
  * units answer the protocol as the captured 6525 did under NI-DAQmx. Relay n
  * loops back to input n unless loopback is off (then the inputs read
- * `inputs`); a relay write honours its mask, which the driver relies on only
- * while some line is unknown (README "NI USB-6525": owed on the bench). A
+ * `inputs`); a relay write takes its value as the whole byte and ignores its
+ * mask, as the unit does (the bench, 2026-12-04; README "NI USB-6525"). A
  * unit can be unplugged and plugged back, and can refuse every message. The
  * IOC's simulate mode runs on it, as do the tests. */
 #pragma once

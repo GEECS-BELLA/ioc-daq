@@ -25,9 +25,10 @@ only) over MCC's open uldaq library from our recipe in
   USB-6525"): 8 relays and 8 inputs, no firmware; held to
   `tests/fixtures/daqmx-6525.json`. The relays drive the VISA plungers: an
   IOC start or reconnect never writes them unless `relays_off_at_open` (the
-  maintainer's open question), and while any line is unknown a write names
-  only its own lines (safe only if the unit honours the mask: unproven). Not merged before the bench proof on Linux
-  (the unit is in a Windows host until it is converted).
+  maintainer's call: off), and the unit ignores the relay message's mask
+  (the bench, 2026-12-04), so every write is the whole byte and a one-line
+  write (`Bo<n>`) is refused until all eight lines are known since the open
+  (one `BoWord` write, whose value must be the relays' actual state).
 - **Why ours.** No epics-containers image or ibek-support recipe carries
   measComp (checked 2026-10-30). uldaq is MIT and built from source here, so
   the image may be published (no decision 12 restriction). A LabJack driver,

@@ -115,6 +115,14 @@ int main()
     a->received.clear();
     d.open();
     check("reopen-forgets", d.known() == 0 && a->received.empty() && a->relays == 0xE7);
+    try {
+        d.relayWrite(0x01, 0x01);
+        check("reopen-one-line-refused", false, "not refused");
+    } catch (const TransportError &e) {
+        check("reopen-one-line-refused", false, std::string("a transport error: ") + e.what());
+    } catch (const Error &) {
+        check("reopen-one-line-refused", a->received.empty() && a->relays == 0xE7);
+    }
     check("reopen-di-task-start-again", d.diRead() == 0xE7 && a->received.size() == 2);
 
     // a unit no longer there

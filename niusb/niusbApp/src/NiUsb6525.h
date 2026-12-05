@@ -17,8 +17,9 @@
  *
  * The unit has no relay readback in NI-DAQmx's use of it (a DO read makes no
  * USB traffic: DAQmx answers from memory), so the relays' state here is the
- * last written since the open, line by line; a line not written since the
- * open is unknown.
+ * last written since the open, and it is known for all eight lines or none
+ * (every write is the whole byte); the per-line known mask and the
+ * Bo<n>_Known records keep their per-line form for clients.
  *
  * Opening the unit writes nothing to the relays unless offAtOpen: an IOC
  * restart leaves them as they are. NI-DAQmx's start of the unit after
