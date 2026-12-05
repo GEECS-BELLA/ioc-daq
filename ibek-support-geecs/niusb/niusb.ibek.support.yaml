@@ -138,7 +138,7 @@ entity_models:
           Write every relay off after each open of the unit (the IOC's start
           and every reconnect), as NI-DAQmx does when it starts the unit.
           False by default (decided 2026-12-04): the open writes nothing, and
-          a one-line relay write waits for one BoWord write (README "NI
+          a one-line relay write is refused until one BoWord write (README "NI
           USB-6525")
         default: false
 
