@@ -309,6 +309,7 @@ std::unique_ptr<Transport> FakeBus::open(const UnitInfo &unit)
     std::lock_guard<std::mutex> g(lock);
     if (unit.ports.empty() || unit.ports[0] < 1 || size_t(unit.ports[0]) > units.size())
         throw TransportError("fake: no such unit");
+    opens++;
     auto &u = units[unit.ports[0] - 1];
     // an enumeration that is gone (an old address) cannot be opened
     if (unit.address && unit.address != 2 + 2 * (unit.ports[0] - 1) + 100 * u->enumerations)

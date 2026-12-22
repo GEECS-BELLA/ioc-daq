@@ -162,7 +162,10 @@ driver (`niusb/niusbApp/src/`) reproduces its requests byte for byte.
   IOC logs a warning naming the cause. A reload that fails part way is
   finished, and reported as fresh, by the next open; after two failed reloads
   in a row the open fails asking for a replug, at once (no drain, no retry)
-  until the unit's enumeration changes. Only a timeout leads there: a
+  until the unit's enumeration changes. The price of the retries: a wedged
+  unit's open takes about a minute to a minute and a half before the reload
+  (the first exchange's 15 s write and 10 s reply timeouts, then 35 s of
+  retries), and at an IOC start iocInit waits for it. Only a timeout leads there: a
   unit that is gone or held by another process fails the open as before, and
   without the firmware files the open fails naming the replug. Whether NI's
   image renumerates by itself after a reload in place is a bench question.

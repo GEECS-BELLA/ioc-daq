@@ -304,12 +304,13 @@ int main()
     // Refused again at once while the enumeration is the same: no attach, no
     // FX2 request (the port thread is not held for the drain).
     bool refusedFast = false;
+    int opensBefore = bus12.opens;
     try {
         dead.open();
     } catch (const Error &e) {
         refusedFast = std::string(e.what()).find("still does not answer") != std::string::npos;
     }
-    check("refused-at-once-until-replug", refusedFast && b12->fx2Writes.size() == writes);
+    check("refused-at-once-until-replug", refusedFast && b12->fx2Writes.size() == writes && bus12.opens == opensBefore);
 
     // One reload that fails part way, then the host configures the unit (here
     // by hand): the next open finishes the reload begun earlier, fresh and

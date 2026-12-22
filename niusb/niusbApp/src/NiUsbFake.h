@@ -73,6 +73,7 @@ class FakeBus : public Bus {
 public:
     std::vector<std::shared_ptr<FakeUnit>> units;
     std::mutex lock;
+    int opens = 0;   // every open(), for the tests
 
     /* A 6211 (or 6210) ready to use, or blank (needs the firmware). */
     std::shared_ptr<FakeUnit> add(uint16_t pid, const std::string &serial, bool loaded);

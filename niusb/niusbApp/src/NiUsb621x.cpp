@@ -299,13 +299,16 @@ void Device::reloadInPlace(const UnitInfo &u, const std::string &why)
         loadFx2(u);
         UnitInfo l;
         if (!waitAt(u, true, 5.0, l)) {
+            std::string resetProblem;
             try {
                 bus_.reset(u);
-            } catch (const TransportError &) {
-                // not on the bus at this moment: renumerating late, by itself
+            } catch (const TransportError &e) {
+                // not on the bus at this moment (renumerating late, by itself), or the reset failed
+                resetProblem = std::string(" (the reset: ") + e.what() + ")";
             }
             if (!waitAt(u, false, 20.0, l))
-                throw Error(who + " did not come back with a known product ID after its firmware reload and a port reset");
+                throw Error(who + " did not come back with a known product ID after its firmware reload and a port reset" +
+                            resetProblem);
         }
         attach(l, true);
     } catch (...) {
