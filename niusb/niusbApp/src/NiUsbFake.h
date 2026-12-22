@@ -45,6 +45,9 @@ struct FakeUnit {
     /* Busy, as when a killed IOC's timed scan is still streaming: while
      * samples wait on ep88, commands get no reply. */
     bool repliesWaitForData = false;
+    /* Busy with no samples to drain (a slow scan between points): the next
+     * lostCommands commands get no reply. */
+    int lostCommands = 0;
     // FX2 load
     uint8_t cpucs = 0;
     bool banksWritten = false, mainWritten = false;

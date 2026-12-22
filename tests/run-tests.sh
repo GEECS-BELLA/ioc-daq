@@ -31,6 +31,7 @@ mounts=" -v ${THIS}/config:${CONF}:ro"
 mounts+=" -v ${ROOT}/ioc/start.sh:/epics/ioc/start.sh:ro"
 # the USB-6525's saved relay byte (NITEST5): seeded with 36, read back after
 relays=$(mktemp -d)
+trap 'rm -rf "${relays}" 2>/dev/null || true' EXIT
 echo 36 > ${relays}/nitest5
 chmod 777 ${relays}
 chmod 666 ${relays}/nitest5

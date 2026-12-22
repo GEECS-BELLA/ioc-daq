@@ -81,6 +81,8 @@ void Device::open()
         throw;
     }
     reloadFailures_ = 0;
+    reloadOpen_ = false;  // whatever opened it, nothing is left half done
+    refusedAddress_ = -1;
 }
 
 void Device::openUnlocked()
@@ -101,19 +103,31 @@ void Device::openUnlocked()
     noteBlanks();
     for (const UnitInfo &u : units)
         if (modelByPid(u.pid) && (want_.empty() || u.serial == want_)) {
+            if (reloadFailures_ >= MAX_RELOADS && u.samePlace(reloading_) && u.address == refusedAddress_)
+                throw Error("621x " + u.serial + " still does not answer after " + std::to_string(reloadFailures_) +
+                            " firmware reloads in place: a replug clears it");
             try {
                 attach(u, false);
             } catch (const Timeout &first) {
                 // Busy, not wedged? A killed IOC's timed scan may still be
-                // streaming: one more try after draining its data, before
-                // anything that resets the outputs.
-                close();
-                try {
-                    attach(u, false, DEEP_DRAIN_S);
-                } catch (const Timeout &) {
+                // running (at most 30 s, slow ones sending little): drain and
+                // retry until deepDrainS has passed, before anything that
+                // resets the outputs.
+                auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(deepDrainS);
+                for (;;) {
                     close();
-                    reloadInPlace(u, first.what());
-                    return;
+                    double left = std::chrono::duration<double>(end - std::chrono::steady_clock::now()).count();
+                    if (left <= 0) {
+                        if (reloadFailures_ >= MAX_RELOADS)
+                            refusedAddress_ = u.address;
+                        reloadInPlace(u, first.what());
+                        return;
+                    }
+                    try {
+                        attach(u, false, left);
+                        break;
+                    } catch (const Timeout &) {
+                    }
                 }
             }
             if (reloadOpen_ && u.samePlace(reloading_)) {
@@ -285,7 +299,11 @@ void Device::reloadInPlace(const UnitInfo &u, const std::string &why)
         loadFx2(u);
         UnitInfo l;
         if (!waitAt(u, true, 5.0, l)) {
-            bus_.reset(u);
+            try {
+                bus_.reset(u);
+            } catch (const TransportError &) {
+                // not on the bus at this moment: renumerating late, by itself
+            }
             if (!waitAt(u, false, 20.0, l))
                 throw Error(who + " did not come back with a known product ID after its firmware reload and a port reset");
         }

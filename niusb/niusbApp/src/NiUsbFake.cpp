@@ -220,6 +220,10 @@ public:
         if (ep == EP_CMD) {
             if (u_->repliesWaitForData && !u_->data.empty())
                 return;  // busy streaming: the command is lost
+            if (u_->lostCommands > 0) {
+                u_->lostCommands--;
+                return;
+            }
             u_->command(data);
         } else if (ep == EP_FPGA) {
             u_->fpgaBytes += data.size();

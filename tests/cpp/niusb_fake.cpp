@@ -192,6 +192,7 @@ int main()
     Device wedged(bus7, "WEDGED", &fw);
     wedged.loadLock = "/dev/null";
     wedged.replyTimeout = 0.01;
+    wedged.deepDrainS = 0.05;
     wedged.open();
     check("wedged-reloaded-in-place", b7->renumerations == 1 && !b7->wedged && b7->fpga0 && b7->fpga1 &&
                                           wedged.freshlyLoaded() && !wedged.recovery.empty(),
@@ -208,6 +209,7 @@ int main()
     b8->wedged = true;
     Device wedgedNoFw(bus8, "WEDGED2", nullptr);
     wedgedNoFw.replyTimeout = 0.01;
+    wedgedNoFw.deepDrainS = 0.05;
     try {
         wedgedNoFw.open();
         check("wedged-no-firmware-refused", false);
@@ -227,6 +229,7 @@ int main()
     Device noRenum(bus9, "NORENUM", &fw);
     noRenum.loadLock = "/dev/null";
     noRenum.replyTimeout = 0.01;
+    noRenum.deepDrainS = 0.05;
     noRenum.open();
     check("no-renumeration-port-reset", b9->resets == 1 && b9->fpga0 && b9->fpga1 && noRenum.freshlyLoaded() &&
                                             std::fabs(noRenum.aiRead(3, 10.0, Mode::RSE) - 0.3) < 1e-3);
@@ -240,6 +243,7 @@ int main()
     Device staleList(bus10, "STALELIST", &fw);
     staleList.loadLock = "/dev/null";
     staleList.replyTimeout = 0.01;
+    staleList.deepDrainS = 0.05;
     try {
         staleList.open();
         check("old-enumeration-skipped", b10->renumerations == 1 && b10->resets == 0 && staleList.freshlyLoaded());
@@ -279,6 +283,7 @@ int main()
     Device dead(noReset, "DEAD", &fw);
     dead.loadLock = "/dev/null";
     dead.replyTimeout = 0.01;
+    dead.deepDrainS = 0.05;
     int failedOpens = 0;
     for (int i = 0; i < Device::MAX_RELOADS; i++) {
         try {
@@ -296,12 +301,75 @@ int main()
                                      std::string(e.what()).find("replug") != std::string::npos,
               e.what());
     }
-    // Then the host configures it (here by hand): the next open finishes the
-    // reload begun earlier, fresh and reported.
-    bus12.reset(noReset.list()[0]);
-    dead.open();
-    check("unfinished-reload-reported", dead.freshlyLoaded() && !dead.recovery.empty() && b12->fpga0 && b12->fpga1,
-          dead.recovery);
+    // Refused again at once while the enumeration is the same: no attach, no
+    // FX2 request (the port thread is not held for the drain).
+    bool refusedFast = false;
+    try {
+        dead.open();
+    } catch (const Error &e) {
+        refusedFast = std::string(e.what()).find("still does not answer") != std::string::npos;
+    }
+    check("refused-at-once-until-replug", refusedFast && b12->fx2Writes.size() == writes);
+
+    // One reload that fails part way, then the host configures the unit (here
+    // by hand): the next open finishes the reload begun earlier, fresh and
+    // reported; a healthy reopen after it is not fresh.
+    FakeBus bus15;
+    auto b15 = bus15.add(0x7270, "HALFWAY", true);
+    b15->wedged = true;
+    b15->reloadRenumerates = false;
+    NoResetBus noReset15(bus15);
+    Device halfway(noReset15, "HALFWAY", &fw);
+    halfway.loadLock = "/dev/null";
+    halfway.replyTimeout = 0.01;
+    halfway.deepDrainS = 0.05;
+    try {
+        halfway.open();
+    } catch (const Error &) {
+    }
+    bus15.reset(noReset15.list()[0]);
+    halfway.open();
+    check("unfinished-reload-reported", halfway.freshlyLoaded() && !halfway.recovery.empty() && b15->fpga0 && b15->fpga1,
+          halfway.recovery);
+    halfway.open();
+    check("healthy-reopen-after-finished-reload-not-fresh", !halfway.freshlyLoaded() && halfway.recovery.empty());
+
+    // Failed reloads, then a replug (blank) loaded by the blank path: a later
+    // healthy reconnect is not fresh either.
+    FakeBus bus13;
+    auto b13 = bus13.add(0x7270, "REPLUGGED", true);
+    b13->wedged = true;
+    b13->reloadRenumerates = false;
+    NoResetBus noReset13(bus13);
+    Device replugged(noReset13, "REPLUGGED", &fw);
+    replugged.loadLock = "/dev/null";
+    replugged.replyTimeout = 0.01;
+    replugged.deepDrainS = 0.05;
+    try {
+        replugged.open();
+    } catch (const Error &) {
+    }
+    b13->loaded = false;  // the replug: blank again, firmware and state gone
+    b13->halted = b13->wedged = b13->needsReset = false;
+    b13->reloadRenumerates = true;
+    replugged.open();
+    bool blankFresh = replugged.freshlyLoaded();
+    replugged.open();
+    check("reconnect-after-replug-not-fresh", blankFresh && !replugged.freshlyLoaded() && replugged.recovery.empty());
+
+    // A slow scan between points: commands lost for a while with no samples
+    // to drain. Retried until deepDrainS, never reloaded.
+    FakeBus bus14;
+    auto b14 = bus14.add(0x7270, "SLOWSCAN", true);
+    b14->lostCommands = 4;
+    b14->ao[1] = 777;
+    Device slow(bus14, "SLOWSCAN", &fw);
+    slow.loadLock = "/dev/null";
+    slow.replyTimeout = 0.01;
+    slow.deepDrainS = 5.0;
+    slow.open();
+    check("slow-scan-retried-not-reloaded", b14->renumerations == 0 && b14->fx2Writes.empty() && b14->ao[1] == 777 &&
+                                                !slow.freshlyLoaded());
 
     std::cout << (failures ? "FAILED" : "PASSED") << "\n";
     return failures ? 1 : 0;

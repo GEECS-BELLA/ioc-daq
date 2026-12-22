@@ -145,10 +145,10 @@ driver (`niusb/niusbApp/src/`) reproduces its requests byte for byte.
   opened as it is, its outputs untouched. On 2026-12-22 a warm reboot of
   the HP DAQ's host kept the unit powered and loaded (`3923:7270`), and
   every bulk read then timed out until a physical replug. So a loaded unit
-  whose first exchange at the open times out is tried once more after a
-  drain of its sample pipe of up to 35 s (a killed IOC's timed scan may
-  still be streaming, and a busy unit must not be reset). If that times out
-  too, NI's firmware is loaded again, in place, as into a blank one (the
+  whose first exchange at the open times out is drained and retried until
+  35 s have passed (a killed IOC's timed scan may still be running, fast or
+  slow, and a busy unit must not be reset). If it still times out, NI's
+  firmware is loaded again, in place, as into a blank one (the
   CPUCS hold, the loader, the banks, the main image), under the same lock:
   the FX2 serves the 0xA0 load request whether or not its firmware has
   renumerated (Cypress EZ-USB FX2 TRM §2.3, §2.3.11). A CPU reset leaves
@@ -161,7 +161,8 @@ driver (`niusb/niusbApp/src/`) reproduces its requests byte for byte.
   driver's value, `asyn:READBACK`, rather than keep the last setpoint). The
   IOC logs a warning naming the cause. A reload that fails part way is
   finished, and reported as fresh, by the next open; after two failed reloads
-  in a row the open fails asking for a replug. Only a timeout leads there: a
+  in a row the open fails asking for a replug, at once (no drain, no retry)
+  until the unit's enumeration changes. Only a timeout leads there: a
   unit that is gone or held by another process fails the open as before, and
   without the firmware files the open fails naming the replug. Whether NI's
   image renumerates by itself after a reload in place is a bench question.

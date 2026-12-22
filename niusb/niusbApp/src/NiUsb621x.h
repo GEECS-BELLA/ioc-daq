@@ -39,7 +39,7 @@ public:
      * until the one with the serial appears (the others stay loaded for
      * their own IOCs). A loaded unit that does not answer at the open (a
      * Timeout: seen after a warm host reboot that kept it powered), and
-     * still does not after a drain of up to DEEP_DRAIN_S (a killed IOC's
+     * still does not after draining and retrying for deepDrainS (a killed IOC's
      * scan may still be streaming), has NI's firmware reloaded in place and
      * is brought up as a blank one would be, its outputs at their power-up
      * state: the FX2 serves the 0xA0 load request whether or not its
@@ -84,7 +84,9 @@ public:
     Bytes check(const Bytes &m);
 
     double replyTimeout = 10.0;   // s
-    static constexpr double DEEP_DRAIN_S = 35.0;   // a scan holds the unit at most 30 s
+    /* How long a loaded unit that times out at the open is drained and
+     * retried before a reload: a killed IOC's scan holds it at most 30 s. */
+    double deepDrainS = 35.0;
     static constexpr int MAX_RELOADS = 2;
 
 private:
@@ -116,6 +118,7 @@ private:
     bool reloadOpen_ = false;
     UnitInfo reloading_;
     int reloadFailures_ = 0;
+    int refusedAddress_ = -1;   // the enumeration refused after MAX_RELOADS: refused at once until it changes
     void openUnlocked();
 };
 
