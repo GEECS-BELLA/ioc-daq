@@ -1,6 +1,7 @@
 #include "NiUsb621x.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include <cerrno>
@@ -72,12 +73,16 @@ void Device::open()
     close();
     fresh_ = false;
     lockProblem.clear();
+    recovery.clear();
     try {
         openUnlocked();
     } catch (...) {
         close();  // never left open half way: no transport without its calibration
         throw;
     }
+    reloadFailures_ = 0;
+    reloadOpen_ = false;  // whatever opened it, nothing is left half done
+    refusedAddress_ = -1;
 }
 
 void Device::openUnlocked()
@@ -98,7 +103,39 @@ void Device::openUnlocked()
     noteBlanks();
     for (const UnitInfo &u : units)
         if (modelByPid(u.pid) && (want_.empty() || u.serial == want_)) {
-            attach(u, false);
+            if (reloadFailures_ >= MAX_RELOADS && u.samePlace(reloading_) && u.address == refusedAddress_)
+                throw Error("621x " + u.serial + " still does not answer after " + std::to_string(reloadFailures_) +
+                            " firmware reloads in place: a replug clears it");
+            try {
+                attach(u, false);
+            } catch (const Timeout &first) {
+                // Busy, not wedged? A killed IOC's timed scan may still be
+                // running (at most 30 s, slow ones sending little): drain and
+                // retry until deepDrainS has passed, before anything that
+                // resets the outputs.
+                auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(deepDrainS);
+                for (;;) {
+                    close();
+                    double left = std::chrono::duration<double>(end - std::chrono::steady_clock::now()).count();
+                    if (left <= 0) {
+                        if (reloadFailures_ >= MAX_RELOADS)
+                            refusedAddress_ = u.address;
+                        reloadInPlace(u, first.what());
+                        return;
+                    }
+                    try {
+                        attach(u, false, left);
+                        break;
+                    } catch (const Timeout &) {
+                    }
+                }
+            }
+            if (reloadOpen_ && u.samePlace(reloading_)) {
+                // an earlier open's reload stopped part way; this open finished it
+                reloadOpen_ = false;
+                fresh_ = true;
+                recovery = "a firmware reload in place, begun by an earlier open that failed, finished; outputs at power-up";
+            }
             return;
         }
     bool anyBlank = false;
@@ -138,7 +175,7 @@ void Device::openUnlocked()
                 (seen.empty() ? std::string() : "; loaded" + seen + " on the way"));
 }
 
-void Device::attach(const UnitInfo &u, bool fresh)
+void Device::attach(const UnitInfo &u, bool fresh, double drainS)
 {
     t_ = bus_.open(u);
     info_ = u;
@@ -149,6 +186,19 @@ void Device::attach(const UnitInfo &u, bool fresh)
     }
     // Replies and samples left by an interrupted transaction (a killed or
     // crashed IOC) would be taken for the answers to our first requests.
+    // drainS > 0: read samples until none comes, for at most drainS (a scan
+    // that is still running streams until it ends).
+    if (drainS > 0) {
+        auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(drainS);
+        while (std::chrono::steady_clock::now() < end) {
+            try {
+                if (t_->read(EP_DATA, 1 << 16, 500).empty())
+                    break;
+            } catch (const Timeout &) {
+                break;
+            }
+        }
+    }
     for (uint8_t ep : {EP_REPLY, EP_DATA})
         for (int i = 0; i < 64; i++) {
             try {
@@ -199,15 +249,75 @@ void Device::loadFx2(const UnitInfo &u)
 
 UnitInfo Device::waitLoaded(const UnitInfo &blank)
 {
-    for (int i = 0; i < 100; i++) {
+    UnitInfo u;
+    if (waitAt(blank, false, 20.0, u))
+        return u;
+    throw Error("the 621x did not come back with a known product ID after its firmware load");
+}
+
+/* The unit at was's place under its model's product ID, within seconds; with
+ * newAddress, only a new enumeration (a reload in place: the old one may still
+ * be listed until the new firmware disconnects). */
+bool Device::waitAt(const UnitInfo &was, bool newAddress, double seconds, UnitInfo &out)
+{
+    for (int i = 0; i * 0.2 < seconds; i++) {
         bus_.sleep(0.2);
         for (const UnitInfo &u : bus_.list())
-            if (u.samePlace(blank) && modelByPid(u.pid)) {
+            if (u.samePlace(was) && modelByPid(u.pid) && (!newAddress || u.address != was.address)) {
                 bus_.sleep(1.0);
-                return u;
+                out = u;
+                return true;
             }
     }
-    throw Error("the 621x did not come back with a known product ID after its firmware load");
+    return false;
+}
+
+/* A loaded unit that timed out at the open, twice: its FX2 still serves
+ * 0xA0, so NI's firmware is loaded again exactly as into a blank unit (the
+ * CPUCS hold, the loader, the banks, the main image). The CPU reset keeps the
+ * chip's renumerated identity (RENUM, TRM 7.4), so the new main image may not
+ * disconnect as it does from blank: if no new enumeration appears within 5 s,
+ * a USB port reset makes the host enumerate and configure it. Then the unit is
+ * brought up from scratch. Under the host-wide load lock, as a blank load.
+ * Only a Timeout leads here: a unit that is gone, or held by another process,
+ * fails the open as before. */
+void Device::reloadInPlace(const UnitInfo &u, const std::string &why)
+{
+    std::string who = u.serial.empty() ? std::string("the 621x") : "621x " + u.serial;
+    if (!fw_)
+        throw Error(who + " is loaded but does not answer (" + why +
+                    "), and no NI firmware is loaded to reload it; a replug clears it");
+    if (reloadFailures_ >= MAX_RELOADS)
+        throw Error(who + " is loaded but does not answer (" + why + "); " + std::to_string(reloadFailures_) +
+                    " firmware reloads in place failed: a replug clears it");
+    close();  // releases the interface, so the bus lists afresh
+    FileLock lock(loadLock);
+    lockProblem = lock.problem;
+    reloadOpen_ = true;
+    reloading_ = u;
+    try {
+        loadFx2(u);
+        UnitInfo l;
+        if (!waitAt(u, true, 5.0, l)) {
+            std::string resetProblem;
+            try {
+                bus_.reset(u);
+            } catch (const TransportError &e) {
+                // not on the bus at this moment (renumerating late, by itself), or the reset failed
+                resetProblem = std::string(" (the reset: ") + e.what() + ")";
+            }
+            if (!waitAt(u, false, 20.0, l))
+                throw Error(who + " did not come back with a known product ID after its firmware reload and a port reset" +
+                            resetProblem);
+        }
+        attach(l, true);
+    } catch (...) {
+        reloadFailures_++;
+        throw;
+    }
+    reloadOpen_ = false;
+    fresh_ = true;
+    recovery = who + " was loaded but did not answer (" + why + "); NI's firmware reloaded in place, outputs at power-up";
 }
 
 Bytes Device::send(const Bytes &m)

@@ -28,19 +28,31 @@ public:
     /* Set when the last open loaded a blank unit without the lock (the
      * path could not be opened or locked): for the IOC to report. */
     std::string lockProblem;
+    /* Set when the last open found its unit loaded but not answering and
+     * reloaded NI's firmware into it in place: for the IOC to report. */
+    std::string recovery;
     /* The 621x's aggregate AI rate, samples/s. */
     static constexpr double MAX_AI_RATE = 250e3;
 
     /* Find the unit and make it ready: an already loaded unit is opened
-     * as it is; blank units are loaded one by one until the one with the
-     * serial appears (the others stay loaded for their own IOCs). */
+     * as it is (its outputs untouched); blank units are loaded one by one
+     * until the one with the serial appears (the others stay loaded for
+     * their own IOCs). A loaded unit that does not answer at the open (a
+     * Timeout: seen after a warm host reboot that kept it powered), and
+     * still does not after draining and retrying for deepDrainS (a killed IOC's
+     * scan may still be streaming), has NI's firmware reloaded in place and
+     * is brought up as a blank one would be, its outputs at their power-up
+     * state: the FX2 serves the 0xA0 load request whether or not its
+     * firmware has renumerated (Cypress EZ-USB FX2 TRM 2.3.11), so no replug
+     * is needed. At most MAX_RELOADS failed reloads in a row; then the open
+     * fails asking for a replug. */
     void open();
     void close();
     bool isOpen() const { return t_ != nullptr; }
     /* The unit was blank during the last open (it had lost power; this IOC
-     * or another loaded it): its outputs are at their power-up state (AO
-     * 0 V, P1 low). Not seen if another IOC loaded it before this one
-     * listed the bus. */
+     * or another loaded it), or this open reloaded it in place: its outputs
+     * are at their power-up state (AO 0 V, P1 low). Not seen if another IOC
+     * loaded it before this one listed the bus. */
     bool freshlyLoaded() const { return fresh_; }
 
     const Model &model() const;
@@ -72,11 +84,17 @@ public:
     Bytes check(const Bytes &m);
 
     double replyTimeout = 10.0;   // s
+    /* How long a loaded unit that times out at the open is drained and
+     * retried before a reload: a killed IOC's scan holds it at most 30 s. */
+    double deepDrainS = 35.0;
+    static constexpr int MAX_RELOADS = 2;
 
 private:
-    void attach(const UnitInfo &u, bool fresh);
+    void attach(const UnitInfo &u, bool fresh, double drainS = 0);
+    bool waitAt(const UnitInfo &was, bool newAddress, double seconds, UnitInfo &out);
     void loadFx2(const UnitInfo &u);
-    UnitInfo waitLoaded(const UnitInfo &blank);
+    UnitInfo waitLoaded(const UnitInfo &was);
+    void reloadInPlace(const UnitInfo &u, const std::string &why);
     void fx2Write(Transport &t, uint8_t req, uint16_t base, const Bytes &data);
     void fpga(uint8_t target, const Bytes &image);
     void bringup();
@@ -95,6 +113,12 @@ private:
     std::array<std::pair<double, double>, 7> cal_{};
     std::vector<std::pair<double, double>> aoCal_;
     bool fresh_ = false;
+    // A reload in place begun and not finished (its open failed part way):
+    // the next open of that place is fresh and says so.
+    bool reloadOpen_ = false;
+    UnitInfo reloading_;
+    int reloadFailures_ = 0;
+    int refusedAddress_ = -1;   // the enumeration refused after MAX_RELOADS: refused at once until it changes
     void openUnlocked();
 };
 

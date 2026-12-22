@@ -59,6 +59,16 @@ entities:
     P: "NITEST4:"
     simulate: true
 
+  # a second USB-6525 with a saved relay byte, 36 (lines 2 and 5; run-tests.sh
+  # seeds it in a folder it mounts at /relays): restored at the open, so every
+  # line is known with no write (Bo3 and Bo6 On), and a BoWord write is saved
+  # at once (run-tests.sh reads the file back)
+  - type: niusb.USB6525
+    name: NI5
+    P: "NITEST5:"
+    simulate: true
+    relays_file: /relays/nitest5
+
   - type: epics.PostStartupCommand
     command: |
       # let iocInit's PINI writes finish first: without this wait, on a slow
@@ -75,6 +85,11 @@ entities:
       dbpf NITEST4:AllOff 1
       dbpf NITEST4:Bo3 1
       dbpf NITEST4:AllOff 0
+      dbgf NITEST5:BoWord_RBV
+      dbgf NITEST5:Bo3_RBV
+      dbgf NITEST5:Bo6_RBV
+      dbgf NITEST5:Bo1_Known
+      dbpf NITEST5:BoWord 129
       dbpf NITEST:Ao2 2.5
       dbpf NITEST:Bo1 1
       dbpf NITEST:WaveDigNumChans 3

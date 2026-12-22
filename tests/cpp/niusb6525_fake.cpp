@@ -1,9 +1,15 @@
 /* The USB-6525 driver against its fake (decision 13): the open leaves the
  * relays alone, the inputs, the whole-byte relay writes and the refusal of a
  * one-line write while lines are unknown, the readback's known
- * lines, refusals, an unplug and replug, and the relays-off-at-open option.
+ * lines, refusals, an unplug and replug, the relays-off-at-open option, and
+ * the saved byte restored at each open and its file.
  * Prints one "check <name> <ok|FAIL> <detail>" line per check. */
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <iostream>
+
+#include <unistd.h>
 
 #include "NiUsb6525.h"
 #include "NiUsb6525Fake.h"
@@ -146,6 +152,85 @@ int main()
     a->loopback = false;
     a->inputs = 0x81;
     check("di-inputs", d.diRead() == 0x81);
+
+    // the saved byte (the maintainer, 2026-12-22): written whole at the open,
+    // every line known, whatever the unit held (here: power lost, all off)
+    Fake6525Bus bus3;
+    auto r = bus3.add("REST");
+    Device6525 rd(bus3, "REST");
+    rd.restoreAtOpen = 0x24;
+    rd.open();
+    check("restore-at-open", r->relays == 0x24 && rd.relays() == 0x24 && rd.known() == 0xFF &&
+                                 r->received.size() == 1 &&
+                                 toHex(r->received[0]) == "000100140010010904020000" "000000ff" "00000024",
+          last(*r));
+    rd.relayWrite(0x01, 0x01);  // a one-line write is taken at once: every line known
+    check("one-line-after-restore", r->relays == 0x25, toHex(Bytes{r->relays}));
+    // a reconnect restores again (the IOC keeps restoreAtOpen at the last byte)
+    r->present = false;
+    try {
+        rd.diRead();
+    } catch (const Error &) {
+    }
+    rd.close();
+    r->present = true;
+    r->relays = 0;
+    rd.restoreAtOpen = 0x25;
+    rd.open();
+    check("restore-at-reconnect", r->relays == 0x25 && rd.known() == 0xFF);
+    // the saved byte wins over the all-off
+    Device6525 both(bus3, "REST", true);
+    both.restoreAtOpen = 0x81;
+    rd.close();
+    both.open();
+    check("restore-wins-over-off", r->relays == 0x81, toHex(Bytes{r->relays}));
+    both.close();
+
+    // a restore the unit refuses: the unit stays open, every line unknown,
+    // the reason kept (a cold unit that wanted NI's start messages, say)
+    Fake6525Bus bus4;
+    auto rf = bus4.add("REFUSE");
+    rf->refuse = true;
+    Device6525 refused(bus4, "REFUSE");
+    refused.restoreAtOpen = 0x24;
+    try {
+        refused.open();
+        check("refused-restore-stays-open", refused.isOpen() && refused.known() == 0 && !refused.restoreProblem.empty(),
+              refused.restoreProblem);
+    } catch (const Error &e) {
+        check("refused-restore-stays-open", false, e.what());
+    }
+    rf->refuse = false;
+    refused.relayWrite(0x24, ALL);
+    check("write-after-refused-restore", rf->relays == 0x24 && refused.known() == 0xFF && refused.attempted() == 0x24);
+
+    // the file: a round trip, a missing file, a file that is not a byte
+    const char *tmpdir = std::getenv("TMPDIR");
+    std::string path = std::string(tmpdir && *tmpdir ? tmpdir : "/tmp") + "/niusb6525-relays-" + std::to_string(::getpid());
+    std::string problem;
+    std::remove(path.c_str());
+    check("file-missing", loadRelays(path, problem) == -1 && !problem.empty(), problem);
+    saveRelays(path, 0x24);
+    check("file-round-trip", loadRelays(path, problem) == 0x24 && problem.empty(), problem);
+    saveRelays(path, 0);
+    check("file-zero", loadRelays(path, problem) == 0, problem);
+    {
+        std::ofstream f(path);
+        f << "256\n";
+    }
+    check("file-not-a-byte", loadRelays(path, problem) == -1 && !problem.empty(), problem);
+    {
+        std::ofstream f(path);
+        f << "0x24\n";
+    }
+    check("file-not-decimal", loadRelays(path, problem) == -1, problem);
+    std::remove(path.c_str());
+    try {
+        saveRelays("/nonexistent-dir/relays", 1);
+        check("file-save-refused", false);
+    } catch (const Error &e) {
+        check("file-save-refused", true, e.what());
+    }
 
     std::cout << (failures ? "FAILED " : "PASSED ") << failures << "\n";
     return failures ? 1 : 0;

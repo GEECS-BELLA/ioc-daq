@@ -19,6 +19,7 @@ public:
     std::vector<UnitInfo> list() override;
     std::unique_ptr<Transport> open(const UnitInfo &unit) override;
     void sleep(double seconds) override;
+    void reset(const UnitInfo &unit) override;
 
 private:
     void refresh();

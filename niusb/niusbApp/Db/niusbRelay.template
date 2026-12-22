@@ -1,8 +1,10 @@
 # One relay of the USB-6525 (port 0, MASK 0x1 .. 0x80), named as the other
 # models' Bo records, and its state as last written since the unit was opened:
-# the 6525 has no relay readback. PINI NO and no autosave: an IOC start never
-# re-asserts an old state. Bo$(N)_RBV is INVALID while the line is unknown
-# (not written since the open); it reads the driver's memory, not the unit.
+# the 6525 has no relay readback. PINI NO and no EPICS autosave: only the
+# driver's saved byte (the entity's relays_file) re-asserts a state, written
+# whole at each open. Bo$(N)_RBV is INVALID while the line is unknown (not
+# written since the open, the restore included); it reads the driver's
+# memory, not the unit.
 # Bo$(N)_Known says so as a value (Unknown, MAJOR), for a client or panel
 # that shows Bo$(N)_RBV's value without its severity.
 # P, PORT, N, LINE (N - 1), MASK

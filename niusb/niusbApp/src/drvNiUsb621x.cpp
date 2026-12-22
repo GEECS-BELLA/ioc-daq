@@ -26,7 +26,8 @@
  *
  * A transport error (the unit unplugged, a USB error) closes the unit; the
  * next request reopens it, at most once per RETRY_S, loading the firmware
- * again if it came back blank. */
+ * again if it came back blank, or reloading it in place if it is loaded but
+ * times out at the open (NiUsb621x.h, Device::open). */
 #include <cmath>
 #include <memory>
 #include <string>
@@ -176,6 +177,8 @@ bool drvNiUsb621x::ready(asynUser *u)
         dev_->open();
         if (!dev_->lockProblem.empty())
             errlogPrintf("%s: warning: %s\n", portName, dev_->lockProblem.c_str());
+        if (!dev_->recovery.empty())
+            errlogPrintf("%s: warning: %s\n", portName, dev_->recovery.c_str());
         opened();
         setStringParam(pModel, dev_->model().name);
         setStringParam(pSerial, dev_->serial());

@@ -89,6 +89,7 @@ UnitInfo describe(libusb_device *dev, const libusb_device_descriptor &d)
     UnitInfo u;
     u.pid = d.idProduct;
     u.bus = libusb_get_bus_number(dev);
+    u.address = libusb_get_device_address(dev);
     uint8_t ports[8];
     int n = libusb_get_port_numbers(dev, ports, sizeof ports);
     for (int i = 0; i < n; i++)
@@ -216,6 +217,34 @@ std::unique_ptr<Transport> LibusbBus::open(const UnitInfo &unit)
         throw TransportError(err("claim", rc) + (rc == LIBUSB_ERROR_BUSY ? " (another process holds the unit)" : ""));
     }
     return std::make_unique<LibusbTransport>(h, true, live_);
+}
+
+void LibusbBus::reset(const UnitInfo &unit)
+{
+    if (!ctx_)
+        refresh();
+    libusb_device **devs = nullptr;
+    ssize_t n = libusb_get_device_list(ctx_, &devs);
+    if (n < 0)
+        throw TransportError(err("device list", int(n)));
+    libusb_device_handle *h = nullptr;
+    for (ssize_t i = 0; i < n && !h; i++) {
+        UnitInfo here;
+        here.bus = libusb_get_bus_number(devs[i]);
+        uint8_t ports[8];
+        int np = libusb_get_port_numbers(devs[i], ports, sizeof ports);
+        for (int j = 0; j < np; j++)
+            here.ports.push_back(ports[j]);
+        if (here.samePlace(unit) && libusb_open(devs[i], &h) != 0)
+            h = nullptr;
+    }
+    libusb_free_device_list(devs, 1);
+    if (!h)
+        throw TransportError("reset: the unit is not on the bus");
+    int rc = libusb_reset_device(h);  // NOT_FOUND: it came back as another device, which is fine
+    libusb_close(h);
+    if (rc && rc != LIBUSB_ERROR_NOT_FOUND && rc != LIBUSB_ERROR_NO_DEVICE)
+        fail("reset", rc);
 }
 
 void LibusbBus::sleep(double seconds)

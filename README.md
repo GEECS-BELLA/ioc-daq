@@ -140,7 +140,37 @@ driver (`niusb/niusbApp/src/`) reproduces its requests byte for byte.
   (`/opt/ni-firmware`). Each is checked against the SHA-256 of the NI-DAQmx
   20 file (`NiUsbFirmware.cpp`); a differing file is refused by name, in
   the `Firmware` record. A unit already loaded (the IOC restarted, the unit
-  powered throughout) needs no firmware.
+  powered throughout) needs no firmware, unless it does not answer (below).
+- **Loaded but not answering: reloaded in place.** A healthy loaded unit is
+  opened as it is, its outputs untouched. On 2026-12-22 a warm reboot of
+  the HP DAQ's host kept the unit powered and loaded (`3923:7270`), and
+  every bulk read then timed out until a physical replug. So a loaded unit
+  whose first exchange at the open times out is drained and retried until
+  35 s have passed (a killed IOC's timed scan may still be running, fast or
+  slow, and a busy unit must not be reset). If it still times out, NI's
+  firmware is loaded again, in place, as into a blank one (the
+  CPUCS hold, the loader, the banks, the main image), under the same lock:
+  the FX2 serves the 0xA0 load request whether or not its firmware has
+  renumerated (Cypress EZ-USB FX2 TRM §2.3, §2.3.11). A CPU reset leaves
+  RENUM and the connection as they are (§7.4), so the unit never shows as
+  `7269` again until it loses power, and the new main image may not
+  disconnect to renumerate as it does from blank: if no new enumeration
+  appears within 5 s, a USB port reset (`libusb_reset_device`) makes the host
+  enumerate and configure it. Then the FPGAs are loaded and the unit is
+  taken as fresh: AO at its power-up state, 0 V (an assumption, not measured
+  after a reload in place: the unit keeps power, so its DACs may hold their
+  last code), and the AO records show 0 (they take the
+  driver's value, `asyn:READBACK`, rather than keep the last setpoint). The
+  IOC logs a warning naming the cause. A reload that fails part way is
+  finished, and reported as fresh, by the next open; after two failed reloads
+  in a row the open fails asking for a replug, at once (no drain, no retry)
+  until the unit's enumeration changes. The price of the retries: a wedged
+  unit's open takes about a minute to a minute and a half before the reload
+  (the first exchange's 15 s write and 10 s reply timeouts, then 35 s of
+  retries), and at an IOC start iocInit waits for it. Only a timeout leads there: a
+  unit that is gone or held by another process fails the open as before, and
+  without the firmware files the open fails naming the replug. Whether NI's
+  image renumerates by itself after a reload in place is a bench question.
 - **Several units.** `serial` picks one (lsusb's `iSerial` once loaded). A
   blank unit has no serial: the driver loads blank units one by one until
   its own appears; the others stay loaded, ready for their own IOCs. The
@@ -309,10 +339,30 @@ unit (2026-12-04)**: bench steps 1, 3 and 4 below; steps 2, 5 and 6 owed.
   621x's), then `09 04 04`, the relays all off (`09 04 02` mask ff value 00),
   `08 04 05` with `ffffffff ffffffff`, `0a 04 05` with `000001f4`, `10 04
   07`, `09 04 0a`. Only the relay write is understood. The driver sends none
-  of them (the relay write only with `relays_off_at_open`); whether the unit
+  of them (a relay write only to restore a saved byte, or with
+  `relays_off_at_open`); whether the unit
   needs the others after a cold power-up without NI's driver is a bench
   question.
-- **The relays at the open: decided (b), the maintainer, 2026-12-04.** NI-DAQmx
+- **The relays at the open: the saved byte, the maintainer, 2026-12-22.**
+  With the entity's `relays_file` (a file on the instance's `/autosave`
+  volume) the driver saves the relay byte after every write the unit took, at
+  once (written to a temporary file, flushed, renamed over the old), and
+  writes it back, whole, at each open: the IOC's start and every reconnect.
+  So every relay is known and where it was last put after any restart, whether
+  or not the unit lost power, with no manual step; a bus-powered unit that
+  was replugged or power-cycled has its relays (and plungers) put back as
+  they were. A restore the unit refuses (a status error) leaves it open, every
+  line unknown, the reason in `LastError` and the log; a USB error fails the
+  open as any. After a relay write that ends in a USB error (the unit may have
+  taken it), the byte sent is what the file keeps: the reconnect restores the
+  latest intent. The file is the instance's alone (one IOC per volume). The driver's own file and not EPICS autosave: autosave saves on a
+  period (a write just before a restart would be lost) and restores into
+  records at iocInit, which would need a PINI write; the file is written
+  before the write returns and read before the first open. With no file yet
+  (the first start) or none configured, the open behaves as the 2026-12-04
+  rule below. The 2026-12-04 decision, which the saved byte replaces where it
+  is configured, follows.
+- **The relays at the open without a saved byte: (b), the maintainer, 2026-12-04.** NI-DAQmx
   writes every relay off when its driver starts the unit, right after the
   unit enumerates (captured on a root-hub re-enumeration; plug-in, power-up
   and the PC's boot are inferred to be the same), not when an application or
@@ -334,15 +384,17 @@ unit (2026-12-04)**: bench steps 1, 3 and 4 below; steps 2, 5 and 6 owed.
   so it never shows. The driver does the same: every write is mask `ff` and the
   whole byte (the lines written changed, the others as known). A write naming
   some lines (`Bo1`-`Bo8`) is refused, nothing sent, until every line is known
-  since the open: one `BoWord` write, or `relays_off_at_open`. A refused write
+  since the open: the saved byte's restore, one `BoWord` write, or
+  `relays_off_at_open`. A refused write
   sets the record's write alarm and logs the reason (`LastError` too, but
   `LastError` is the last USB exchange's status: the next input read, about
   a second later, clears it, as on the 621x and the 6008); the readbacks stay
   as they were.
-  The relay records (`Bo1`-`Bo8`, `BoWord`) are `PINI` NO with no autosave, so
-  an IOC start never re-asserts an old state. A write the unit refuses leaves
-  every line unknown; a USB error forgets them all.
-  What (b) means in operation: after every IOC start and every USB
+  The relay records (`Bo1`-`Bo8`, `BoWord`) are `PINI` NO with no autosave:
+  only the driver's saved byte, when configured, re-asserts a state. A write
+  the unit refuses leaves every line unknown (and is not saved); a USB error
+  forgets them all until the reopen's restore.
+  What (b) means in operation, without a saved byte: after every IOC start and every USB
   reconnect no single relay can be moved until someone writes `BoWord`, and
   that write drives all eight lines, so its value must be the relays' actual
   state (seen, or the state everyone agrees to set: all off). A `BoWord`
@@ -378,10 +430,14 @@ unit (2026-12-04)**: bench steps 1, 3 and 4 below; steps 2, 5 and 6 owed.
   (`tests/cpp/niusb6525_fake.cpp`): an open writes nothing and leaves the
   unit's relays, a one-line write refused (nothing sent) while lines are
   unknown, the whole byte once all are known, a refusal by the unit, an
-  unplug and reopen (one-line writes refused again), the option. CI's
-  simulated 6525 (`run-tests.sh`): at the open `BoWord_RBV` INVALID and
-  `Bo2_Known` Unknown; after `BoWord 0`, Bo3 → Bi3, `Bo3_RBV` On, `Bo1_RBV`
-  Off and Known; the model.
+  unplug and reopen (one-line writes refused again), the option; the saved
+  byte restored whole at the open and at a reconnect (NI's message, mask
+  `ff`), winning over the option, and its file (round trip, missing, not a
+  byte, not writable). CI's simulated 6525 (`run-tests.sh`): at the open
+  `BoWord_RBV` INVALID and `Bo2_Known` Unknown; after `BoWord 0`, Bo3 → Bi3,
+  `Bo3_RBV` On, `Bo1_RBV` Off and Known; the model; a second one with a saved
+  byte of 36: `BoWord_RBV` 36, `Bo3_RBV` and `Bo6_RBV` On and `Bo1_Known`
+  Known with no write, and a `BoWord` write saved at once.
 - **The bench proof on Linux** (after the host's conversion; the plungers'
   owner present and their go for each write), in order:
   1. read-only (**done 2026-12-04**): the unit found by serial, `Connected`, and the IOC's start
