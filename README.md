@@ -157,7 +157,9 @@ driver (`niusb/niusbApp/src/`) reproduces its requests byte for byte.
   disconnect to renumerate as it does from blank: if no new enumeration
   appears within 5 s, a USB port reset (`libusb_reset_device`) makes the host
   enumerate and configure it. Then the FPGAs are loaded and the unit is
-  fresh: AO at its power-up state, and the AO records show 0 (they take the
+  taken as fresh: AO at its power-up state, 0 V (an assumption, not measured
+  after a reload in place: the unit keeps power, so its DACs may hold their
+  last code), and the AO records show 0 (they take the
   driver's value, `asyn:READBACK`, rather than keep the last setpoint). The
   IOC logs a warning naming the cause. A reload that fails part way is
   finished, and reported as fresh, by the next open; after two failed reloads
