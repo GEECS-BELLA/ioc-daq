@@ -28,6 +28,7 @@ struct UnitInfo {
     std::string serial;
     int bus = 0;
     std::vector<int> ports;   // the port path, which survives a renumeration
+    int address = 0;          // the bus address, new at each enumeration (0: unknown)
     bool samePlace(const UnitInfo &o) const { return bus == o.bus && ports == o.ports; }
 };
 

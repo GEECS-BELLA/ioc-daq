@@ -3,8 +3,10 @@
  * the FX2 load and comes back loaded under its model's product ID; the FPGAs
  * report done once streamed; the EEPROM serves a nominal calibration; AO0 and
  * AO1 loop back to AI1 and AI2, P1.0 to P0.0, and P1 reads back in the PFI
- * word; other channels read 0.1 V x channel. The IOC's simulate mode runs on
- * it, as do the tests. */
+ * word; other channels read 0.1 V x channel. A loaded unit takes the FX2's
+ * 0xA0 request too (the chip serves it whether or not the firmware has
+ * renumerated), so its firmware can be reloaded in place; it renumerates at
+ * a new address. The IOC's simulate mode runs on it, as do the tests. */
 #pragma once
 
 #include <deque>
@@ -22,6 +24,11 @@ struct FakeUnit {
     std::string serial;
     bool loaded, fpga0 = false, fpga1 = false;
     int renumerations = 0;
+    /* Loaded but not answering (as after a warm host reboot that kept it
+     * powered): bulk writes are taken and dropped, bulk reads time out. A
+     * firmware reload in place clears it. */
+    bool wedged = false;
+    bool halted = false;   // a loaded unit's 8051 held by CPUCS: no bulk I/O
     // FX2 load
     uint8_t cpucs = 0;
     bool banksWritten = false, mainWritten = false;

@@ -21,10 +21,12 @@
  * (every write is the whole byte); the per-line known mask and the
  * Bo<n>_Known records keep their per-line form for clients.
  *
- * Opening the unit writes nothing to the relays unless offAtOpen: an IOC
- * restart leaves them as they are. NI-DAQmx's start of the unit after
- * enumeration (five messages, one of them all relays off) is not sent:
- * README "NI USB-6525". */
+ * Opening the unit writes nothing to the relays unless told to: restoreAtOpen
+ * (the byte last written, which the IOC keeps in a file: saveRelays) or
+ * offAtOpen. With the byte restored, a start or a reconnect leaves every
+ * relay known and where it was last put, whether or not the unit lost power.
+ * NI-DAQmx's start of the unit after enumeration (five messages, one of them
+ * all relays off) is not sent: README "NI USB-6525". */
 #pragma once
 
 #include <cstdint>
@@ -48,6 +50,13 @@ Bytes relayWrite(uint8_t value, uint8_t mask = ALL);
 Bytes diRead();
 Bytes diTaskStart();
 
+/* The relay byte kept in a file across IOC restarts (one line, the byte in
+ * decimal). loadRelays: 0-255, or -1 with problem set (no file yet, not
+ * readable, not a byte). saveRelays: written to path.tmp, flushed and renamed
+ * over path, so a crash leaves the old byte or the new one; throws Error. */
+int loadRelays(const std::string &path, std::string &problem);
+void saveRelays(const std::string &path, uint8_t value);
+
 } // namespace n6525
 
 class Device6525 {
@@ -56,6 +65,12 @@ public:
      * offAtOpen: write every relay off after each open, as NI-DAQmx does
      * when it starts the unit (README: an open question for the maintainer). */
     Device6525(Bus &bus, std::string serial, bool offAtOpen = false);
+
+    /* The relay byte written at each open (the start and every reconnect),
+     * whole, before anything else: 0-255, or -1 for none. Takes precedence
+     * over offAtOpen. The IOC sets it from its saved byte and after each
+     * write, so a reopen restores the byte last written. */
+    int restoreAtOpen = -1;
 
     void open();
     void close();
@@ -73,9 +88,9 @@ public:
      * write's value as the whole byte whatever its mask (the bench,
      * 2026-12-04), so every write is NI-DAQmx's message, mask ff and the whole
      * byte, and a write naming some lines is refused, nothing sent, until
-     * every line is known (written since the open: a whole-byte write, or the
-     * all-off of offAtOpen). Returns the state as known. A refusal by the
-     * unit leaves every line unknown. */
+     * every line is known (written since the open: a whole-byte write, the
+     * restore of restoreAtOpen or the all-off of offAtOpen). Returns the
+     * state as known. A refusal by the unit leaves every line unknown. */
     uint8_t relayWrite(uint8_t value, uint8_t mask);
     uint8_t relays() const { return relays_; }
     uint8_t known() const { return known_; }   // bit n: line n written since the open

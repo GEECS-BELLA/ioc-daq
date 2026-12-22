@@ -72,6 +72,7 @@ void Device::open()
     close();
     fresh_ = false;
     lockProblem.clear();
+    recovery.clear();
     try {
         openUnlocked();
     } catch (...) {
@@ -98,7 +99,11 @@ void Device::openUnlocked()
     noteBlanks();
     for (const UnitInfo &u : units)
         if (modelByPid(u.pid) && (want_.empty() || u.serial == want_)) {
-            attach(u, false);
+            try {
+                attach(u, false);
+            } catch (const Timeout &e) {
+                reloadInPlace(u, e.what());
+            }
             return;
         }
     bool anyBlank = false;
@@ -197,17 +202,42 @@ void Device::loadFx2(const UnitInfo &u)
     cpucs(0);
 }
 
-UnitInfo Device::waitLoaded(const UnitInfo &blank)
+/* The unit back at was's place under its model's product ID, enumerated
+ * anew: when was is itself loaded (a reload in place), its old enumeration,
+ * still listed until the new firmware disconnects, is not taken for the new. */
+UnitInfo Device::waitLoaded(const UnitInfo &was)
 {
     for (int i = 0; i < 100; i++) {
         bus_.sleep(0.2);
         for (const UnitInfo &u : bus_.list())
-            if (u.samePlace(blank) && modelByPid(u.pid)) {
+            if (u.samePlace(was) && modelByPid(u.pid) && (was.pid == PID_BLANK || u.address != was.address)) {
                 bus_.sleep(1.0);
                 return u;
             }
     }
     throw Error("the 621x did not come back with a known product ID after its firmware load");
+}
+
+/* A loaded unit that timed out at the open: its FX2 still serves 0xA0, so
+ * NI's firmware is loaded again exactly as into a blank unit (the CPUCS hold,
+ * the loader, the banks, the main image), the main image renumerates, and the
+ * unit is brought up from scratch. Under the host-wide load lock, as a blank
+ * load. Only a Timeout leads here: a unit that is gone, or held by another
+ * process, fails the open as before. */
+void Device::reloadInPlace(const UnitInfo &u, const std::string &why)
+{
+    std::string who = u.serial.empty() ? std::string("the 621x") : "621x " + u.serial;
+    if (!fw_)
+        throw Error(who + " is loaded but does not answer (" + why +
+                    "), and no NI firmware is loaded to reload it; a replug clears it");
+    close();  // releases the interface, so the bus lists afresh
+    FileLock lock(loadLock);
+    lockProblem = lock.problem;
+    loadFx2(u);
+    UnitInfo l = waitLoaded(u);
+    attach(l, true);
+    fresh_ = true;
+    recovery = who + " was loaded but did not answer (" + why + "); NI's firmware reloaded in place, outputs at power-up";
 }
 
 Bytes Device::send(const Bytes &m)

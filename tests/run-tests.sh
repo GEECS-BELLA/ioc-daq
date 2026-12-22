@@ -98,6 +98,19 @@ elif ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo3_RBV" | grep -q "\"On\"" ||
     exit 1
 fi
 
+# the second USB-6525: its saved byte (36) restored at the open with no write,
+# every line known; the BoWord write of 129 saved at once
+if ! echo "${result}" | grep -A1 "dbgf NITEST5:BoWord_RBV" | grep -Eq "DBF_LONG: *36 = 0x24" ||
+   ! echo "${result}" | grep -A1 "dbgf NITEST5:Bo3_RBV" | grep -q "\"On\"" ||
+   ! echo "${result}" | grep -A1 "dbgf NITEST5:Bo6_RBV" | grep -q "\"On\"" ||
+   ! echo "${result}" | grep -A1 "dbgf NITEST5:Bo1_Known" | grep -q "\"Known\""; then
+    echo "ERROR: the NI USB-6525 fake's restore of its saved byte not as expected"
+    exit 1
+elif ! echo "${result}" | grep -q "saved relays: 129"; then
+    echo "ERROR: the NI USB-6525's relay write not saved"
+    exit 1
+fi
+
 # verify --test mode generates runtime assets but does not launch the IOC binary.
 # KUBERNETES_PORT is set as it is inside a pod (e.g. kodman on GitLab CI),
 # where start.sh would otherwise re-exec through stdio-socket.

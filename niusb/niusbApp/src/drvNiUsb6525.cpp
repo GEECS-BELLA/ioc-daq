@@ -11,12 +11,14 @@
  *                                        sends the whole byte (the unit
  *                                        ignores the mask); a write of some
  *                                        lines is refused until all eight are
- *                                        known (BoWord, or relaysOffAtOpen)
+ *                                        known (BoWord, the restore, or
+ *                                        relaysOffAtOpen)
  *   DO_RBV       uint32Digital, addr n   the relays as last written since the
- *                                        open; UDF INVALID at addr n while line
- *                                        n is unknown (not written since the
- *                                        open), by the parameter's alarm, so no
- *                                        read error is logged
+ *                                        open (the restore included); UDF
+ *                                        INVALID at addr n while line n is
+ *                                        unknown (not written since the open),
+ *                                        by the parameter's alarm, so no read
+ *                                        error is logged
  *   DO_WORD_RBV  uint32Digital, addr 0   the same byte; UDF INVALID until all
  *                                        eight lines are known
  *   DO_KNOWN     uint32Digital, addr 0   bit n: line n known (Bo<n>_Known), so a
@@ -24,10 +26,15 @@
  *                                        take an unknown relay for Off
  *   MODEL, SERIAL, STATUS, FIRMWARE, CONNECTED as the 621x and the 6008
  *
- * The open writes nothing to the relays unless relaysOffAtOpen (NI-DAQmx's
- * all-off when it starts the unit): README "NI USB-6525", an open question
- * for the maintainer. A transport error closes the unit and forgets the
- * relays; the next request reopens it, at most once per RETRY_S. */
+ * relaysFile (the instance's: a file on its /autosave volume) keeps the relay
+ * byte last written: saved at once after each write the unit took, and
+ * written back, whole, at each open (the IOC's start and every reconnect), so
+ * every relay is known and where it was last put whether or not the unit lost
+ * power (the maintainer, 2026-12-22). With no file yet (a first start) or
+ * none configured, the open writes nothing unless relaysOffAtOpen (NI-DAQmx's
+ * all-off when it starts the unit), and the relays read unknown until a
+ * BoWord write. A transport error closes the unit and forgets the relays; the
+ * next request reopens it, at most once per RETRY_S. */
 #include <memory>
 #include <string>
 
@@ -50,7 +57,7 @@ static const double RETRY_S = 5.0;
 
 class drvNiUsb6525 : public asynPortDriver {
 public:
-    drvNiUsb6525(const char *port, const char *serial, int simulate, int relaysOffAtOpen);
+    drvNiUsb6525(const char *port, const char *serial, int simulate, int relaysOffAtOpen, const char *relaysFile);
 
     asynStatus readUInt32Digital(asynUser *u, epicsUInt32 *value, epicsUInt32 mask) override;
     asynStatus writeUInt32Digital(asynUser *u, epicsUInt32 value, epicsUInt32 mask) override;
@@ -68,12 +75,15 @@ private:
     std::unique_ptr<Device6525> dev_;
     epicsTimeStamp lastTry_;
     bool tried_ = false;
+    std::string relaysFile_;
 };
 
-drvNiUsb6525::drvNiUsb6525(const char *port, const char *serial, int simulate, int relaysOffAtOpen)
+drvNiUsb6525::drvNiUsb6525(const char *port, const char *serial, int simulate, int relaysOffAtOpen,
+                           const char *relaysFile)
     : asynPortDriver(port, N_RELAYS, asynInt32Mask | asynUInt32DigitalMask | asynOctetMask | asynDrvUserMask,
                      asynInt32Mask | asynUInt32DigitalMask | asynOctetMask, ASYN_CANBLOCK | ASYN_MULTIDEVICE, 1, 0,
-                     0)
+                     0),
+      relaysFile_(relaysFile ? relaysFile : "")
 {
     createParam("MODEL", asynParamOctet, &pModel);
     createParam("SERIAL", asynParamOctet, &pSerial);
@@ -102,6 +112,15 @@ drvNiUsb6525::drvNiUsb6525(const char *port, const char *serial, int simulate, i
         setStringParam(pFirmware, "none needed (USB-6525)");
     }
     dev_ = std::make_unique<Device6525>(*bus_, serial ? serial : "", relaysOffAtOpen != 0);
+    if (!relaysFile_.empty()) {
+        std::string problem;
+        dev_->restoreAtOpen = loadRelays(relaysFile_, problem);
+        if (dev_->restoreAtOpen >= 0)
+            errlogPrintf("%s: the relays are restored to %d (0x%02X), the byte last written (%s), at each open\n",
+                         portName, dev_->restoreAtOpen, dev_->restoreAtOpen, relaysFile_.c_str());
+        else
+            errlogPrintf("%s: %s: the relays stay unknown until a BoWord write\n", portName, problem.c_str());
+    }
     publishRelays();
     ready(pasynUserSelf);
     callParamCallbacks();
@@ -202,6 +221,16 @@ asynStatus drvNiUsb6525::writeUInt32Digital(asynUser *u, epicsUInt32 value, epic
         uint8_t now = dev_->relayWrite(uint8_t(value & mask & ALL), uint8_t(mask & ALL));
         setUIntDigitalParam(pDo, now, ALL);
         setStringParam(pStatus, "");
+        if (!relaysFile_.empty()) {
+            dev_->restoreAtOpen = now;  // a reconnect restores this byte even if the file cannot be written
+            try {
+                saveRelays(relaysFile_, now);
+            } catch (const std::exception &e) {
+                // the unit took the write: report the save, refuse nothing
+                setStringParam(pStatus, std::string("relays written; ") + e.what());
+                errlogPrintf("%s: %s\n", portName, e.what());
+            }
+        }
         publishRelays();
         callParamCallbacks();
         return asynSuccess;
@@ -211,13 +240,16 @@ asynStatus drvNiUsb6525::writeUInt32Digital(asynUser *u, epicsUInt32 value, epic
     }
 }
 
-/* niUsb6525Config(port, serial, simulate, relaysOffAtOpen)
+/* niUsb6525Config(port, serial, simulate, relaysOffAtOpen, relaysFile)
  * serial: the unit's USB serial, "" for the first 6525; simulate: 1 for the
- * fake; relaysOffAtOpen: 1 writes every relay off after each open. */
-extern "C" int niUsb6525Config(const char *port, const char *serial, int simulate, int relaysOffAtOpen)
+ * fake; relaysOffAtOpen: 1 writes every relay off after each open when there
+ * is no saved byte; relaysFile: the file that keeps the byte last written and
+ * restores it at each open, "" for none. */
+extern "C" int niUsb6525Config(const char *port, const char *serial, int simulate, int relaysOffAtOpen,
+                               const char *relaysFile)
 {
     try {
-        new drvNiUsb6525(port, serial, simulate, relaysOffAtOpen);
+        new drvNiUsb6525(port, serial, simulate, relaysOffAtOpen, relaysFile);
     } catch (const std::exception &e) {
         errlogPrintf("niUsb6525Config %s: %s\n", port, e.what());
         return -1;
@@ -229,12 +261,13 @@ static const iocshArg arg0 = {"port", iocshArgString};
 static const iocshArg arg1 = {"serial", iocshArgString};
 static const iocshArg arg2 = {"simulate", iocshArgInt};
 static const iocshArg arg3 = {"relaysOffAtOpen", iocshArgInt};
-static const iocshArg *const args[] = {&arg0, &arg1, &arg2, &arg3};
-static const iocshFuncDef configDef = {"niUsb6525Config", 4, args};
+static const iocshArg arg4 = {"relaysFile", iocshArgString};
+static const iocshArg *const args[] = {&arg0, &arg1, &arg2, &arg3, &arg4};
+static const iocshFuncDef configDef = {"niUsb6525Config", 5, args};
 
 static void configCall(const iocshArgBuf *a)
 {
-    niUsb6525Config(a[0].sval, a[1].sval, a[2].ival, a[3].ival);
+    niUsb6525Config(a[0].sval, a[1].sval, a[2].ival, a[3].ival, a[4].sval);
 }
 
 static void niUsb6525Register()

@@ -161,12 +161,21 @@ public:
     void ctrlOut(uint8_t req, uint16_t value, uint16_t, const Bytes &data, int) override
     {
         std::lock_guard<std::mutex> g(bus_.lock);
-        if (u_->loaded)
+        if (u_->loaded && !u_->halted && req != 0xA0)
             throw TransportError("fake: vendor request to a loaded unit");
         if (req == 0xA0 && value == 0xE600) {
             u_->cpucs = data.empty() ? 0 : data[0];
+            if (u_->cpucs == 1 && u_->loaded && !u_->halted) {   // a running unit held: its firmware is gone
+                u_->halted = true;
+                u_->banksWritten = u_->mainWritten = false;
+            }
             if (u_->cpucs == 0 && u_->mainWritten) {   // the main image runs: renumerate
                 u_->loaded = true;
+                u_->halted = u_->wedged = false;
+                u_->fpga0 = u_->fpga1 = false;
+                u_->replies.clear();
+                u_->data.clear();
+                u_->mainWritten = u_->banksWritten = false;
                 u_->renumerations++;
             }
             return;
@@ -194,6 +203,10 @@ public:
         std::lock_guard<std::mutex> g(bus_.lock);
         if (!u_->loaded)
             throw TransportError("fake: bulk write to a blank unit");
+        if (u_->halted)
+            throw Timeout("fake: bulk write to a held unit");
+        if (u_->wedged)
+            return;
         if (ep == EP_CMD) {
             u_->command(data);
         } else if (ep == EP_FPGA) {
@@ -210,6 +223,8 @@ public:
     Bytes read(uint8_t ep, size_t maxLen, int) override
     {
         std::lock_guard<std::mutex> g(bus_.lock);
+        if (u_->halted || u_->wedged)
+            throw Timeout("fake: the unit does not answer");
         if (ep == EP_REPLY) {
             if (u_->replies.empty())
                 throw Timeout("fake: no reply pending");
@@ -252,6 +267,7 @@ std::vector<UnitInfo> FakeBus::list()
         u.ports = {int(i) + 1};
         u.pid = units[i]->loaded ? units[i]->pid : PID_BLANK;
         u.serial = units[i]->loaded ? units[i]->serial : "";
+        u.address = 2 + 2 * int(i) + 100 * units[i]->renumerations;   // new at each enumeration
         out.push_back(u);
     }
     return out;

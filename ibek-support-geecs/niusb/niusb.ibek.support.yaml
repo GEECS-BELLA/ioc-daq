@@ -109,10 +109,12 @@ entity_models:
       to make the relays known after a start), Bi1-8 (the eight isolated inputs, P1.0-7, read every second) and
       BiWord, and the unit's identity, connection and last error. The 6525
       has no relay readback: Bo<n>_RBV and BoWord_RBV are the state last
-      written since the unit was opened, INVALID while unknown. The relay
-      records are PINI NO and not autosaved, and the open writes nothing to
-      the relays unless relays_off_at_open, so an IOC restart leaves them as
-      they are. No firmware: the 6525 enumerates ready.
+      written since the unit was opened, INVALID while unknown. With
+      relays_file the driver keeps the byte last written there and writes it
+      back at each open (the start and every reconnect), so every relay is
+      known and where it was last put; without one the open writes nothing
+      unless relays_off_at_open. The relay records stay PINI NO. No firmware:
+      the 6525 enumerates ready.
     parameters:
       name:
         type: id
@@ -140,11 +142,22 @@ entity_models:
           and every reconnect), as NI-DAQmx does when it starts the unit.
           False by default (decided 2026-12-04): the open writes nothing, and
           a one-line relay write is refused until one BoWord write (README "NI
-          USB-6525")
+          USB-6525"). A saved byte (relays_file) takes precedence
         default: false
+      relays_file:
+        type: str
+        description: |-
+          A file that keeps the relay byte last written (saved at once after
+          each write the unit took) and writes it back, whole, at each open of
+          the unit (the IOC's start and every reconnect): every relay known and
+          where it was last put, whether or not the unit lost power (the
+          maintainer, 2026-12-22). On a volume that outlives the container
+          (/autosave). Empty for none. With no file yet (a first start) the
+          open behaves as without one
+        default: ""
 
     pre_init:
       - value: |
-          # niUsb6525Config(port, serial, simulate, relaysOffAtOpen)
-          niUsb6525Config("{{name}}", "{{serial}}", {{ 1 if simulate else 0 }}, {{ 1 if relays_off_at_open else 0 }})
+          # niUsb6525Config(port, serial, simulate, relaysOffAtOpen, relaysFile)
+          niUsb6525Config("{{name}}", "{{serial}}", {{ 1 if simulate else 0 }}, {{ 1 if relays_off_at_open else 0 }}, "{{relays_file}}")
           dbLoadTemplate("/epics/support/niusb/db/USB6525.substitutions", "P={{P}},PORT={{name}}")

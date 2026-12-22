@@ -28,19 +28,28 @@ public:
     /* Set when the last open loaded a blank unit without the lock (the
      * path could not be opened or locked): for the IOC to report. */
     std::string lockProblem;
+    /* Set when the last open found its unit loaded but not answering and
+     * reloaded NI's firmware into it in place: for the IOC to report. */
+    std::string recovery;
     /* The 621x's aggregate AI rate, samples/s. */
     static constexpr double MAX_AI_RATE = 250e3;
 
     /* Find the unit and make it ready: an already loaded unit is opened
-     * as it is; blank units are loaded one by one until the one with the
-     * serial appears (the others stay loaded for their own IOCs). */
+     * as it is (its outputs untouched); blank units are loaded one by one
+     * until the one with the serial appears (the others stay loaded for
+     * their own IOCs). A loaded unit that does not answer at the open (a
+     * Timeout: seen after a warm host reboot that kept it powered) has NI's
+     * firmware reloaded in place and is brought up as a blank one would be,
+     * its outputs at their power-up state: the FX2 serves the 0xA0 load
+     * request whether or not its firmware has renumerated (Cypress EZ-USB
+     * FX2 TRM 2.3.11), so no replug is needed. */
     void open();
     void close();
     bool isOpen() const { return t_ != nullptr; }
     /* The unit was blank during the last open (it had lost power; this IOC
-     * or another loaded it): its outputs are at their power-up state (AO
-     * 0 V, P1 low). Not seen if another IOC loaded it before this one
-     * listed the bus. */
+     * or another loaded it), or this open reloaded it in place: its outputs
+     * are at their power-up state (AO 0 V, P1 low). Not seen if another IOC
+     * loaded it before this one listed the bus. */
     bool freshlyLoaded() const { return fresh_; }
 
     const Model &model() const;
@@ -76,7 +85,8 @@ public:
 private:
     void attach(const UnitInfo &u, bool fresh);
     void loadFx2(const UnitInfo &u);
-    UnitInfo waitLoaded(const UnitInfo &blank);
+    UnitInfo waitLoaded(const UnitInfo &was);
+    void reloadInPlace(const UnitInfo &u, const std::string &why);
     void fx2Write(Transport &t, uint8_t req, uint16_t base, const Bytes &data);
     void fpga(uint8_t target, const Bytes &image);
     void bringup();

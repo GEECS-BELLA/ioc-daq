@@ -89,6 +89,7 @@ UnitInfo describe(libusb_device *dev, const libusb_device_descriptor &d)
     UnitInfo u;
     u.pid = d.idProduct;
     u.bus = libusb_get_bus_number(dev);
+    u.address = libusb_get_device_address(dev);
     uint8_t ports[8];
     int n = libusb_get_port_numbers(dev, ports, sizeof ports);
     for (int i = 0; i < n; i++)

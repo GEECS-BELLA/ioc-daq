@@ -172,6 +172,52 @@ int main()
     check("stale-reply-drained", std::fabs(stale.aiRead(3, 10.0, Mode::RSE) - 0.3) < 1e-3 &&
                                      std::string(stale.model().name) == "USB-6211");
 
+    // A healthy loaded unit is opened as it is: no FX2 request, its outputs kept.
+    FakeBus bus6;
+    auto b6 = bus6.add(0x7270, "HEALTHY", true);
+    b6->ao[1] = 1234;
+    b6->doValue = 0x5;
+    Device healthy(bus6, "HEALTHY", &fw);
+    healthy.loadLock = "/dev/null";
+    healthy.open();
+    check("healthy-loaded-opened-as-is", b6->fx2Writes.empty() && b6->renumerations == 0 && b6->ao[1] == 1234 &&
+                                             b6->doValue == 0x5 && !healthy.freshlyLoaded() &&
+                                             healthy.recovery.empty());
+
+    // A loaded unit that does not answer (a warm host reboot kept it powered,
+    // 2026-12-22): reloaded in place, brought up, fresh, and reported.
+    FakeBus bus7;
+    auto b7 = bus7.add(0x7270, "WEDGED", true);
+    b7->wedged = true;
+    Device wedged(bus7, "WEDGED", &fw);
+    wedged.loadLock = "/dev/null";
+    wedged.replyTimeout = 0.01;
+    wedged.open();
+    check("wedged-reloaded-in-place", b7->renumerations == 1 && !b7->wedged && b7->fpga0 && b7->fpga1 &&
+                                          wedged.freshlyLoaded() && !wedged.recovery.empty(),
+          wedged.recovery);
+    check("wedged-serves-after-reload", std::fabs(wedged.aiRead(3, 10.0, Mode::RSE) - 0.3) < 1e-3);
+    wedged.open();
+    check("reloaded-unit-reopened-as-is", b7->renumerations == 1 && !wedged.freshlyLoaded() &&
+                                              wedged.recovery.empty());
+
+    // Without NI's firmware a wedged unit cannot be reloaded: the open fails,
+    // naming the replug, and nothing stays open.
+    FakeBus bus8;
+    auto b8 = bus8.add(0x7270, "WEDGED2", true);
+    b8->wedged = true;
+    Device wedgedNoFw(bus8, "WEDGED2", nullptr);
+    wedgedNoFw.replyTimeout = 0.01;
+    try {
+        wedgedNoFw.open();
+        check("wedged-no-firmware-refused", false);
+    } catch (const Error &e) {
+        check("wedged-no-firmware-refused",
+              std::string(e.what()).find("replug") != std::string::npos && !wedgedNoFw.isOpen() &&
+                  b8->renumerations == 0,
+              e.what());
+    }
+
     std::cout << (failures ? "FAILED" : "PASSED") << "\n";
     return failures ? 1 : 0;
 }
