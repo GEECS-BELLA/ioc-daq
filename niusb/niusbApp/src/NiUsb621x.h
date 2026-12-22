@@ -38,11 +38,14 @@ public:
      * as it is (its outputs untouched); blank units are loaded one by one
      * until the one with the serial appears (the others stay loaded for
      * their own IOCs). A loaded unit that does not answer at the open (a
-     * Timeout: seen after a warm host reboot that kept it powered) has NI's
-     * firmware reloaded in place and is brought up as a blank one would be,
-     * its outputs at their power-up state: the FX2 serves the 0xA0 load
-     * request whether or not its firmware has renumerated (Cypress EZ-USB
-     * FX2 TRM 2.3.11), so no replug is needed. */
+     * Timeout: seen after a warm host reboot that kept it powered), and
+     * still does not after a drain of up to DEEP_DRAIN_S (a killed IOC's
+     * scan may still be streaming), has NI's firmware reloaded in place and
+     * is brought up as a blank one would be, its outputs at their power-up
+     * state: the FX2 serves the 0xA0 load request whether or not its
+     * firmware has renumerated (Cypress EZ-USB FX2 TRM 2.3.11), so no replug
+     * is needed. At most MAX_RELOADS failed reloads in a row; then the open
+     * fails asking for a replug. */
     void open();
     void close();
     bool isOpen() const { return t_ != nullptr; }
@@ -81,9 +84,12 @@ public:
     Bytes check(const Bytes &m);
 
     double replyTimeout = 10.0;   // s
+    static constexpr double DEEP_DRAIN_S = 35.0;   // a scan holds the unit at most 30 s
+    static constexpr int MAX_RELOADS = 2;
 
 private:
-    void attach(const UnitInfo &u, bool fresh);
+    void attach(const UnitInfo &u, bool fresh, double drainS = 0);
+    bool waitAt(const UnitInfo &was, bool newAddress, double seconds, UnitInfo &out);
     void loadFx2(const UnitInfo &u);
     UnitInfo waitLoaded(const UnitInfo &was);
     void reloadInPlace(const UnitInfo &u, const std::string &why);
@@ -105,6 +111,11 @@ private:
     std::array<std::pair<double, double>, 7> cal_{};
     std::vector<std::pair<double, double>> aoCal_;
     bool fresh_ = false;
+    // A reload in place begun and not finished (its open failed part way):
+    // the next open of that place is fresh and says so.
+    bool reloadOpen_ = false;
+    UnitInfo reloading_;
+    int reloadFailures_ = 0;
     void openUnlocked();
 };
 

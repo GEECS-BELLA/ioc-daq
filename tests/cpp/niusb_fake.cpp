@@ -218,6 +218,91 @@ int main()
               e.what());
     }
 
+    // The reloaded image keeps the old enumeration (RENUM survives a CPU
+    // reset, TRM 7.4): no new address comes, a port reset configures it.
+    FakeBus bus9;
+    auto b9 = bus9.add(0x7270, "NORENUM", true);
+    b9->wedged = true;
+    b9->reloadRenumerates = false;
+    Device noRenum(bus9, "NORENUM", &fw);
+    noRenum.loadLock = "/dev/null";
+    noRenum.replyTimeout = 0.01;
+    noRenum.open();
+    check("no-renumeration-port-reset", b9->resets == 1 && b9->fpga0 && b9->fpga1 && noRenum.freshlyLoaded() &&
+                                            std::fabs(noRenum.aiRead(3, 10.0, Mode::RSE) - 0.3) < 1e-3);
+
+    // The old enumeration stays listed after the new image renumerates: it is
+    // not taken for the new one (it cannot be opened).
+    FakeBus bus10;
+    auto b10 = bus10.add(0x7270, "STALELIST", true);
+    b10->wedged = true;
+    b10->staleLists = 3;
+    Device staleList(bus10, "STALELIST", &fw);
+    staleList.loadLock = "/dev/null";
+    staleList.replyTimeout = 0.01;
+    try {
+        staleList.open();
+        check("old-enumeration-skipped", b10->renumerations == 1 && b10->resets == 0 && staleList.freshlyLoaded());
+    } catch (const Error &e) {
+        check("old-enumeration-skipped", false, e.what());
+    }
+
+    // Busy, not wedged: a killed IOC's scan still streaming (commands lost
+    // while samples wait). The drain clears it; no reload, outputs kept.
+    FakeBus bus11;
+    auto b11 = bus11.add(0x7270, "BUSY", true);
+    b11->repliesWaitForData = true;
+    b11->data.assign(300000, 0x11);
+    b11->ao[1] = 4321;
+    Device busy(bus11, "BUSY", &fw);
+    busy.loadLock = "/dev/null";
+    busy.replyTimeout = 0.01;
+    busy.open();
+    check("busy-unit-drained-not-reloaded", b11->renumerations == 0 && b11->fx2Writes.empty() && b11->ao[1] == 4321 &&
+                                                !busy.freshlyLoaded() && busy.recovery.empty());
+
+    // A reload that fails part way (here: no port reset on this bus, so the
+    // unreconfigured image never answers): counted, and after MAX_RELOADS
+    // the open refuses, naming the replug, with nothing sent.
+    struct NoResetBus : public Bus {
+        FakeBus &inner;
+        explicit NoResetBus(FakeBus &b) : inner(b) {}
+        std::vector<UnitInfo> list() override { return inner.list(); }
+        std::unique_ptr<Transport> open(const UnitInfo &u) override { return inner.open(u); }
+        void sleep(double) override {}
+    };
+    FakeBus bus12;
+    auto b12 = bus12.add(0x7270, "DEAD", true);
+    b12->wedged = true;
+    b12->reloadRenumerates = false;
+    NoResetBus noReset(bus12);
+    Device dead(noReset, "DEAD", &fw);
+    dead.loadLock = "/dev/null";
+    dead.replyTimeout = 0.01;
+    int failedOpens = 0;
+    for (int i = 0; i < Device::MAX_RELOADS; i++) {
+        try {
+            dead.open();
+        } catch (const Error &) {
+            failedOpens++;
+        }
+    }
+    size_t writes = b12->fx2Writes.size();
+    try {
+        dead.open();
+        check("reloads-limited", false);
+    } catch (const Error &e) {
+        check("reloads-limited", failedOpens == Device::MAX_RELOADS && b12->fx2Writes.size() == writes &&
+                                     std::string(e.what()).find("replug") != std::string::npos,
+              e.what());
+    }
+    // Then the host configures it (here by hand): the next open finishes the
+    // reload begun earlier, fresh and reported.
+    bus12.reset(noReset.list()[0]);
+    dead.open();
+    check("unfinished-reload-reported", dead.freshlyLoaded() && !dead.recovery.empty() && b12->fpga0 && b12->fpga1,
+          dead.recovery);
+
     std::cout << (failures ? "FAILED" : "PASSED") << "\n";
     return failures ? 1 : 0;
 }

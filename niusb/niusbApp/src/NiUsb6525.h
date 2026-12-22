@@ -69,8 +69,12 @@ public:
     /* The relay byte written at each open (the start and every reconnect),
      * whole, before anything else: 0-255, or -1 for none. Takes precedence
      * over offAtOpen. The IOC sets it from its saved byte and after each
-     * write, so a reopen restores the byte last written. */
+     * write, so a reopen restores the byte last written. A restore the unit
+     * refuses (a status error, not a USB one) leaves the unit open, every
+     * line unknown, and says why in restoreProblem; a USB error fails the
+     * open as before. */
     int restoreAtOpen = -1;
+    std::string restoreProblem;
 
     void open();
     void close();
@@ -94,6 +98,9 @@ public:
     uint8_t relayWrite(uint8_t value, uint8_t mask);
     uint8_t relays() const { return relays_; }
     uint8_t known() const { return known_; }   // bit n: line n written since the open
+    /* The whole byte of the last relay write sent, taken or not (a USB error
+     * may come after the unit took it): the latest intent. -1 before any. */
+    int attempted() const { return attempted_; }
 
     /* For the tests: adopt an open transport, no I/O. */
     void adopt(std::unique_ptr<Transport> t, const UnitInfo &u);
@@ -111,6 +118,7 @@ private:
     std::unique_ptr<Transport> t_;
     UnitInfo info_;
     uint8_t relays_ = 0, known_ = 0;
+    int attempted_ = -1;
     bool diStarted_ = false;
     uint32_t diRaw_ = 0;
 };

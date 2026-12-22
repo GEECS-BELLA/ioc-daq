@@ -83,6 +83,9 @@ public:
      * wedges this firmware); a blank one needs only its default pipe. */
     virtual std::unique_ptr<Transport> open(const UnitInfo &unit) = 0;
     virtual void sleep(double seconds) = 0;
+    /* A USB port reset of the unit (the host enumerates it again and sets
+     * its configuration); none on a bus that has no such thing. */
+    virtual void reset(const UnitInfo &) {}
 };
 
 } // namespace niusb

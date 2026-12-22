@@ -119,7 +119,9 @@ drvNiUsb6525::drvNiUsb6525(const char *port, const char *serial, int simulate, i
             errlogPrintf("%s: the relays are restored to %d (0x%02X), the byte last written (%s), at each open\n",
                          portName, dev_->restoreAtOpen, dev_->restoreAtOpen, relaysFile_.c_str());
         else
-            errlogPrintf("%s: %s: the relays stay unknown until a BoWord write\n", portName, problem.c_str());
+            errlogPrintf("%s: %s: %s\n", portName, problem.c_str(),
+                         relaysOffAtOpen ? "every relay is written off at each open (relays_off_at_open)"
+                                         : "the relays stay unknown until a BoWord or AllOff write");
     }
     publishRelays();
     ready(pasynUserSelf);
@@ -167,7 +169,10 @@ bool drvNiUsb6525::ready(asynUser *u)
         setStringParam(pModel, MODEL);
         setStringParam(pSerial, dev_->serial());
         setIntegerParam(pConnected, 1);
-        setStringParam(pStatus, "");
+        setStringParam(pStatus, dev_->restoreProblem);
+        if (!dev_->restoreProblem.empty())
+            errlogPrintf("%s: %s; the relays are unknown until a BoWord or AllOff write\n", portName,
+                         dev_->restoreProblem.c_str());
         publishRelays();
         callParamCallbacks();
         return true;
@@ -235,6 +240,16 @@ asynStatus drvNiUsb6525::writeUInt32Digital(asynUser *u, epicsUInt32 value, epic
         callParamCallbacks();
         return asynSuccess;
     } catch (const std::exception &e) {
+        // A USB error may come after the unit took the byte: the reconnect
+        // restores the latest intent, the byte just sent, not the one before.
+        if (!relaysFile_.empty() && dynamic_cast<const TransportError *>(&e) && dev_->attempted() >= 0) {
+            dev_->restoreAtOpen = dev_->attempted();
+            try {
+                saveRelays(relaysFile_, uint8_t(dev_->attempted()));
+            } catch (const std::exception &se) {
+                errlogPrintf("%s: %s\n", portName, se.what());
+            }
+        }
         failed(u, e);
         return asynError;
     }

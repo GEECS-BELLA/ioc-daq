@@ -1,7 +1,8 @@
 # The USB-6525's words: the eight relays at once, their state as last written
 # (INVALID until all eight are known since the open), the eight inputs, and
 # the DI reply's whole data word (DiRaw: for the bench, README "NI USB-6525").
-# BoWord is PINI NO and not autosaved, as the Bo records.
+# BoWord is PINI NO and not EPICS-autosaved, as the Bo records (the driver's
+# relays_file keeps the byte last written and restores it at each open).
 # P, PORT; optional SCAN (the inputs')
 record(longout, "$(P)BoWord") {
     field(DESC, "Relays P0.0-7, bit n = line n")
@@ -37,13 +38,14 @@ record(longin, "$(P)DiRaw") {
     field(SCAN, "I/O Intr")
 }
 # AllOff: one press writes every relay off (BoWord 0), the step that makes the
-# relays known after an IOC start or reconnect without typing a word (the
-# operator's alternative to relays_off_at_open's write at every open). A put of
+# relays known after an IOC start or reconnect with no saved byte, without
+# typing a word (the operator's alternative to relays_off_at_open's write at
+# every open; with relays_file it also seeds the saved byte). A put of
 # 1, "All off" (a page's command), writes BoWord 0; a put of 0, "Idle", writes
 # nothing: the calcout reads AllOff and outputs OCAL 0 only when it is
 # non-zero. Its value is the last put, not the relays' state: read BoWord_RBV. No HIGH: a momentary return to Idle would process the bo again and
 # write all-off a second time, undoing a relay written within that delay (seen
-# in CI). PINI NO on both: a boot writes nothing.
+# in CI). PINI NO on both: these records write nothing at a boot.
 record(bo, "$(P)AllOff") {
     field(DESC, "Every relay off (BoWord 0)")
     field(ZNAM, "Idle")

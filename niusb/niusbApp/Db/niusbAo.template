@@ -1,7 +1,10 @@
 # One analog output, calibrated from the unit's own calibration: Ao$(N) is AO
 # channel ADDR. Neither the 621x nor the 6008 has an AO readback; PINI NO
 # (default) leaves the output as the unit holds it at an IOC start, and the
-# record reads 0 until written.
+# record reads 0 until written. asyn:READBACK: when the driver knows the
+# output changed without a write (a 621x loaded from blank or reloaded in
+# place: its power-up state, 0), the record shows it rather than the last
+# setpoint.
 # P, PORT, N, ADDR; optional PINI, VAL, DRVL/DRVH/LOPR/HOPR (default -10..10 V;
 # the 6008's 0..5 V)
 record(ao, "$(P)Ao$(N)") {
@@ -16,4 +19,5 @@ record(ao, "$(P)Ao$(N)") {
     field(LOPR, "$(LOPR=-10)")
     field(VAL,  "$(VAL=0)")
     field(PINI, "$(PINI=NO)")
+    info(asyn:READBACK, "1")
 }

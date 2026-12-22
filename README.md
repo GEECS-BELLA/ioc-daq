@@ -145,17 +145,26 @@ driver (`niusb/niusbApp/src/`) reproduces its requests byte for byte.
   opened as it is, its outputs untouched. On 2026-12-22 a warm reboot of
   the HP DAQ's host kept the unit powered and loaded (`3923:7270`), and
   every bulk read then timed out until a physical replug. So a loaded unit
-  whose first exchange at the open times out has NI's firmware loaded
-  again, in place, as into a blank one (the CPUCS hold, the loader, the
-  banks, the main image), under the same lock: the FX2 serves the 0xA0 load
-  request whether or not its firmware has renumerated (Cypress EZ-USB FX2
-  TRM §2.3, §2.3.11), and a CPU reset leaves RENUM and the connection as
-  they are (§7.4), so the unit never shows as `7269` again until it loses
-  power; the main image renumerates it at a new bus address. Then the
-  FPGAs are loaded and the unit is fresh: AO at its power-up state, the AO
-  records 0. The IOC logs a warning naming the cause. Only a timeout leads
-  there: a unit that is gone or held by another process fails the open as
-  before, and without the firmware files the open fails naming the replug.
+  whose first exchange at the open times out is tried once more after a
+  drain of its sample pipe of up to 35 s (a killed IOC's timed scan may
+  still be streaming, and a busy unit must not be reset). If that times out
+  too, NI's firmware is loaded again, in place, as into a blank one (the
+  CPUCS hold, the loader, the banks, the main image), under the same lock:
+  the FX2 serves the 0xA0 load request whether or not its firmware has
+  renumerated (Cypress EZ-USB FX2 TRM §2.3, §2.3.11). A CPU reset leaves
+  RENUM and the connection as they are (§7.4), so the unit never shows as
+  `7269` again until it loses power, and the new main image may not
+  disconnect to renumerate as it does from blank: if no new enumeration
+  appears within 5 s, a USB port reset (`libusb_reset_device`) makes the host
+  enumerate and configure it. Then the FPGAs are loaded and the unit is
+  fresh: AO at its power-up state, and the AO records show 0 (they take the
+  driver's value, `asyn:READBACK`, rather than keep the last setpoint). The
+  IOC logs a warning naming the cause. A reload that fails part way is
+  finished, and reported as fresh, by the next open; after two failed reloads
+  in a row the open fails asking for a replug. Only a timeout leads there: a
+  unit that is gone or held by another process fails the open as before, and
+  without the firmware files the open fails naming the replug. Whether NI's
+  image renumerates by itself after a reload in place is a bench question.
 - **Several units.** `serial` picks one (lsusb's `iSerial` once loaded). A
   blank unit has no serial: the driver loads blank units one by one until
   its own appears; the others stay loaded, ready for their own IOCs. The
@@ -336,7 +345,11 @@ unit (2026-12-04)**: bench steps 1, 3 and 4 below; steps 2, 5 and 6 owed.
   So every relay is known and where it was last put after any restart, whether
   or not the unit lost power, with no manual step; a bus-powered unit that
   was replugged or power-cycled has its relays (and plungers) put back as
-  they were. The driver's own file and not EPICS autosave: autosave saves on a
+  they were. A restore the unit refuses (a status error) leaves it open, every
+  line unknown, the reason in `LastError` and the log; a USB error fails the
+  open as any. After a relay write that ends in a USB error (the unit may have
+  taken it), the byte sent is what the file keeps: the reconnect restores the
+  latest intent. The file is the instance's alone (one IOC per volume). The driver's own file and not EPICS autosave: autosave saves on a
   period (a write just before a restart would be lost) and restores into
   records at iocInit, which would need a PINI write; the file is written
   before the write returns and read before the first open. With no file yet

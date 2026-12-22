@@ -29,6 +29,12 @@ if [[ ${TAG} == "ec_test" ]] ; then TARGET=runtime ./build; fi
 mounts=" -v ${THIS}/config:${CONF}:ro"
 # allows local testing of a modified start.sh script
 mounts+=" -v ${ROOT}/ioc/start.sh:/epics/ioc/start.sh:ro"
+# the USB-6525's saved relay byte (NITEST5): seeded with 36, read back after
+relays=$(mktemp -d)
+echo 36 > ${relays}/nitest5
+chmod 777 ${relays}
+chmod 666 ${relays}/nitest5
+mounts+=" -v ${relays}:/relays"
 opts="--rm --security-opt=label=disable"
 result=$($docker run ${opts} ${mounts} ${TAG} /epics/ioc/start.sh 2>&1)
 
@@ -106,8 +112,8 @@ if ! echo "${result}" | grep -A1 "dbgf NITEST5:BoWord_RBV" | grep -Eq "DBF_LONG:
    ! echo "${result}" | grep -A1 "dbgf NITEST5:Bo1_Known" | grep -q "\"Known\""; then
     echo "ERROR: the NI USB-6525 fake's restore of its saved byte not as expected"
     exit 1
-elif ! echo "${result}" | grep -q "saved relays: 129"; then
-    echo "ERROR: the NI USB-6525's relay write not saved"
+elif [[ "$(cat ${relays}/nitest5)" != "129" ]]; then
+    echo "ERROR: the NI USB-6525's relay write not saved: $(cat ${relays}/nitest5)"
     exit 1
 fi
 

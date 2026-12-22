@@ -28,7 +28,23 @@ struct FakeUnit {
      * powered): bulk writes are taken and dropped, bulk reads time out. A
      * firmware reload in place clears it. */
     bool wedged = false;
-    bool halted = false;   // a loaded unit's 8051 held by CPUCS: no bulk I/O
+    // A loaded unit whose NI firmware is gone (its 8051 held by CPUCS, then
+    // the loader running) until the new main image runs: no bulk I/O.
+    bool halted = false;
+    /* After a reload in place: true, the main image renumerates (a new
+     * address); false, it keeps the old enumeration (RENUM stays set through
+     * a CPU reset, TRM 7.4) and its bulk I/O times out until a port reset. */
+    bool reloadRenumerates = true;
+    bool needsReset = false;
+    int resets = 0;
+    int enumerations = 0;   // the address changes with each
+    /* After a renumeration in place, the old enumeration (old address, same
+     * product ID) stays listed for this many list() calls. */
+    int staleLists = 0;
+    int staleLeft = 0, staleAddress = 0;
+    /* Busy, as when a killed IOC's timed scan is still streaming: while
+     * samples wait on ep88, commands get no reply. */
+    bool repliesWaitForData = false;
     // FX2 load
     uint8_t cpucs = 0;
     bool banksWritten = false, mainWritten = false;
@@ -60,6 +76,7 @@ public:
     std::vector<UnitInfo> list() override;
     std::unique_ptr<Transport> open(const UnitInfo &unit) override;
     void sleep(double) override {}
+    void reset(const UnitInfo &unit) override;
 };
 
 /* A nominal EEPROM for a model: its product ID first, the self-cal table,

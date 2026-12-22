@@ -186,6 +186,24 @@ int main()
     check("restore-wins-over-off", r->relays == 0x81, toHex(Bytes{r->relays}));
     both.close();
 
+    // a restore the unit refuses: the unit stays open, every line unknown,
+    // the reason kept (a cold unit that wanted NI's start messages, say)
+    Fake6525Bus bus4;
+    auto rf = bus4.add("REFUSE");
+    rf->refuse = true;
+    Device6525 refused(bus4, "REFUSE");
+    refused.restoreAtOpen = 0x24;
+    try {
+        refused.open();
+        check("refused-restore-stays-open", refused.isOpen() && refused.known() == 0 && !refused.restoreProblem.empty(),
+              refused.restoreProblem);
+    } catch (const Error &e) {
+        check("refused-restore-stays-open", false, e.what());
+    }
+    rf->refuse = false;
+    refused.relayWrite(0x24, ALL);
+    check("write-after-refused-restore", rf->relays == 0x24 && refused.known() == 0xFF && refused.attempted() == 0x24);
+
     // the file: a round trip, a missing file, a file that is not a byte
     const char *tmpdir = std::getenv("TMPDIR");
     std::string path = std::string(tmpdir && *tmpdir ? tmpdir : "/tmp") + "/niusb6525-relays-" + std::to_string(::getpid());
