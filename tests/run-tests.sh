@@ -106,11 +106,15 @@ elif ! echo "${result}" | grep -A1 "dbgf NITEST4:Bo3_RBV" | grep -q "\"On\"" ||
 fi
 
 # the second USB-6525: its saved byte (36) restored at the open with no write,
-# every line known; the BoWord write of 129 saved at once
+# every line known, the setpoint records too (BoWord 36, Bo3 On, Bo1 Off: their
+# readback); the BoWord write of 129 saved at once
 if ! echo "${result}" | grep -A1 "dbgf NITEST5:BoWord_RBV" | grep -Eq "DBF_LONG: *36 = 0x24" ||
    ! echo "${result}" | grep -A1 "dbgf NITEST5:Bo3_RBV" | grep -q "\"On\"" ||
    ! echo "${result}" | grep -A1 "dbgf NITEST5:Bo6_RBV" | grep -q "\"On\"" ||
-   ! echo "${result}" | grep -A1 "dbgf NITEST5:Bo1_Known" | grep -q "\"Known\""; then
+   ! echo "${result}" | grep -A1 "dbgf NITEST5:Bo1_Known" | grep -q "\"Known\"" ||
+   ! echo "${result}" | grep -E -A1 "dbgf NITEST5:BoWord[[:space:]]*$" | grep -Eq "DBF_LONG: *36 = 0x24" ||
+   ! echo "${result}" | grep -E -A1 "dbgf NITEST5:Bo3[[:space:]]*$" | grep -q "\"On\"" ||
+   ! echo "${result}" | grep -E -A1 "dbgf NITEST5:Bo1[[:space:]]*$" | grep -q "\"Off\""; then
     echo "ERROR: the NI USB-6525 fake's restore of its saved byte not as expected"
     exit 1
 elif [[ "$(cat ${relays}/nitest5)" != "129" ]]; then

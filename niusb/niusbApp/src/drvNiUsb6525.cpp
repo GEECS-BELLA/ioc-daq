@@ -7,7 +7,9 @@
  *                                        the unit at each record read
  *   DI_RAW       uint32Digital, addr 0   the DI reply's whole data word, for
  *                                        the bench (README "NI USB-6525")
- *   DO           uint32Digital, addr 0   the relays (port 0): every write
+ *   DO           uint32Digital, addr 0   the relays (port 0), with readback to
+ *                                        the setpoint records once all eight
+ *                                        are known (the restore too): every write
  *                                        sends the whole byte (the unit
  *                                        ignores the mask); a write of some
  *                                        lines is refused until all eight are
@@ -149,6 +151,13 @@ void drvNiUsb6525::publishRelays()
     setUIntDigitalParam(0, pDoWordRbv, v, ALL, ALL);  // (list, index, ...): the 4-argument overload is ambiguous
     setKnown(0, pDoWordRbv, k == ALL);
     setUIntDigitalParam(0, pDoKnown, k, ALL, ALL);
+    // The setpoint records (Bo1-8, BoWord: asyn:READBACK) follow the relays
+    // whenever all eight are known, the restore at the open included, so a
+    // page never shows Off for a relay that is on. While unknown they keep
+    // their last value: the readbacks carry the alarm.
+    if (k == ALL)
+        setUIntDigitalParam(0, pDo, v, ALL, ALL);
+    callParamCallbacks(0);
 }
 
 bool drvNiUsb6525::ready(asynUser *u)
