@@ -13,6 +13,7 @@ record(longout, "$(P)BoWord") {
     field(LOPR, "0")
     field(HOPR, "255")
     field(PINI, "NO")
+    info(asyn:READBACK, "1")
 }
 record(longin, "$(P)BoWord_RBV") {
     field(DESC, "Relays as last written")

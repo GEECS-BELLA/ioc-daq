@@ -6,7 +6,10 @@
 # written since the open, the restore included); it reads the driver's
 # memory, not the unit.
 # Bo$(N)_Known says so as a value (Unknown, MAJOR), for a client or panel
-# that shows Bo$(N)_RBV's value without its severity.
+# that shows Bo$(N)_RBV's value without its severity. Bo$(N) takes the
+# driver's value (asyn:READBACK) whenever all eight relays are known, the
+# restore of the saved byte at the open included, so it never reads Off for
+# a relay that is on; while they are unknown it keeps its last value.
 # P, PORT, N, LINE (N - 1), MASK
 record(bo, "$(P)Bo$(N)") {
     field(DESC, "Relay P0.$(LINE)")
@@ -15,6 +18,7 @@ record(bo, "$(P)Bo$(N)") {
     field(ZNAM, "Off")
     field(ONAM, "On")
     field(PINI, "NO")
+    info(asyn:READBACK, "1")
 }
 record(bi, "$(P)Bo$(N)_RBV") {
     field(DESC, "Relay P0.$(LINE) as last written")

@@ -89,6 +89,9 @@ entities:
       dbgf NITEST5:Bo3_RBV
       dbgf NITEST5:Bo6_RBV
       dbgf NITEST5:Bo1_Known
+      dbgf NITEST5:BoWord
+      dbgf NITEST5:Bo3
+      dbgf NITEST5:Bo1
       dbpf NITEST5:BoWord 129
       dbpf NITEST:Ao2 2.5
       dbpf NITEST:Bo1 1
