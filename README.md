@@ -353,11 +353,13 @@ unit (2026-12-04)**: bench steps 1, 3 and 4 below; steps 2, 5 and 6 owed.
   was replugged or power-cycled has its relays (and plungers) put back as
   they were. The setpoint records (`Bo1`-`Bo8`, `BoWord`) take the driver's
   value (`asyn:READBACK`) whenever all eight relays are known, the restore
-  included, so a page never shows Off for a relay that is on. A restore the unit refuses (a status error) leaves it open, every
-  line unknown, the reason in `LastError` and the log; a USB error fails the
-  open as any. After a relay write that ends in a USB error (the unit may have
-  taken it), the byte sent is what the file keeps: the reconnect restores the
-  latest intent. The file is the instance's alone (one IOC per volume). The driver's own file and not EPICS autosave: autosave saves on a
+  included, so a page never shows Off for a relay that is on. A restore the
+  unit refuses (a status error) leaves it open, every line unknown, the
+  reason in `LastError` and the log; a USB error fails the open as any.
+  After a relay write that ends in a USB error (the unit may have taken it),
+  the byte sent is what the file keeps: the reconnect restores the latest
+  intent. The file is the instance's alone (one IOC per volume).
+  The driver's own file and not EPICS autosave: autosave saves on a
   period (a write just before a restart would be lost) and restores into
   records at iocInit, which would need a PINI write; the file is written
   before the write returns and read before the first open. With no file yet

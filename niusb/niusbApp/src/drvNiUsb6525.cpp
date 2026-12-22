@@ -154,7 +154,10 @@ void drvNiUsb6525::publishRelays()
     // The setpoint records (Bo1-8, BoWord: asyn:READBACK) follow the relays
     // whenever all eight are known, the restore at the open included, so a
     // page never shows Off for a relay that is on. While unknown they keep
-    // their last value: the readbacks carry the alarm.
+    // their last value: the readbacks carry the alarm. The interrupt mask is
+    // ALL on purpose: every setpoint record is reprocessed even when the byte
+    // is unchanged, which corrects one that differs from it (after a refused
+    // one-line write).
     if (k == ALL)
         setUIntDigitalParam(0, pDo, v, ALL, ALL);
     callParamCallbacks(0);
@@ -233,7 +236,6 @@ asynStatus drvNiUsb6525::writeUInt32Digital(asynUser *u, epicsUInt32 value, epic
         return asynError;
     try {
         uint8_t now = dev_->relayWrite(uint8_t(value & mask & ALL), uint8_t(mask & ALL));
-        setUIntDigitalParam(pDo, now, ALL);
         setStringParam(pStatus, "");
         if (!relaysFile_.empty()) {
             dev_->restoreAtOpen = now;  // a reconnect restores this byte even if the file cannot be written
